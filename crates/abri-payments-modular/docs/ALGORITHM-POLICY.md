@@ -40,7 +40,7 @@ A message can only use a profile that the sender is certified for, the receiver 
 | Suite | Rule |
 |---|---|
 | Key establishment (wrap) | Configured by the receiver, and secure |
-| Sender signature | Configured by the receiver, and secure |
+| Sender signature | Configured by the receiver, and secure (checked separately from the wrap, because in route mode the two are chosen on different hops) |
 | Hop signature | Secure |
 | Author signature | Secure |
 | Token key and token issuer key | Secure |
@@ -50,7 +50,7 @@ A suite is **secure** while at least one of its components is not retired: that 
 
 ## 6. The break notice
 
-A notice names primitives (fifteen codes, from ML-KEM-512 to Ed25519), not suites. Every participant that applies it recomputes its active profile from the list it already has. Five rules make it safe to obey:
+A notice names primitives (fifteen codes, from ML-KEM-512 to Ed25519), not suites, and carries an effective time. Every participant records it on arrival and recomputes its active profile from the list it already has from that time on: a time in the past means at once, a time in the future schedules a cutover (`policy.pending(now)` reports it). Five rules make it safe to obey:
 
 1. It must verify under the pinned root key. The root uses a composite suite, so breaking one algorithm does not let anyone forge a notice.
 2. Its sequence must be newer than the last applied, so an old notice cannot roll a participant back.

@@ -393,11 +393,13 @@ impl TrustStore {
         Ok(())
     }
 
-    /// Applies a newer revocation list. An older or equal sequence is refused.
+    /// Applies a newer revocation list. An older or equal sequence is refused, and so is a list
+    /// that omits a serial an earlier list revoked.
     ///
     /// # Errors
     ///
-    /// [`Error::Verify`] for a bad signature; [`Error::Trust`] for a stale sequence.
+    /// [`Error::Verify`] for a bad signature; [`Error::Trust`] for a stale sequence or a list
+    /// that drops a revoked serial.
     pub fn apply_revocation(&mut self, r: &Revocation) -> Result<()> {
         self.anchor
             .verify(
@@ -409,9 +411,19 @@ impl TrustStore {
         if r.sequence <= self.revocation_sequence {
             return Err(Error::Trust("stale revocation list"));
         }
+        // Lists are cumulative: a revoked serial stays revoked. A newer list that omits one is
+        // refused rather than allowed to widen trust silently.
+        if !self.revoked.is_subset(&r.serials) {
+            return Err(Error::Trust("revocation list drops a revoked serial"));
+        }
         self.revocation_sequence = r.sequence;
         self.revoked = r.serials.clone();
         Ok(())
+    }
+
+    /// True when the serial is on the newest applied revocation list.
+    pub fn is_revoked(&self, serial: u64) -> bool {
+        self.revoked.contains(&serial)
     }
 
     /// The certificates of `subject` with `role`, valid at `now`, not revoked. Newest first.

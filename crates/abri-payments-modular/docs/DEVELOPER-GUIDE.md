@@ -72,7 +72,7 @@ Check: `TrustStore::add_certificate` accepts the certificate at every peer.
 
 ## 7. Distribute trust
 
-Every party builds a `TrustStore` from the pinned root key and adds the certificates of the parties it talks to (or the whole directory). Apply each new revocation list with `apply_revocation` and each break notice with `policy.apply`. Persist the last applied sequence numbers so a restart cannot accept an older list.
+Every party builds a `TrustStore` from the pinned root key and adds the certificates of the parties it talks to (or the whole directory). Apply each new revocation list with `apply_revocation` (lists are cumulative: one that drops a revoked serial is refused) and each break notice with `policy.apply(&anchor, &notice, now)`; a notice takes effect at its effective time. Persist the last applied sequence numbers so a restart cannot accept an older list.
 
 ## 8. Integrate the SDK at a sending party
 
@@ -95,7 +95,7 @@ let out = switch.forward(&env, SwitchMode::Translate, now)?;
 deliver(&out.destination, out.envelope.to_bytes());
 ```
 
-Keep the MAC key of the journal in a key store. The journal takes a `<path>.lock` file while open; after a crash, confirm that no process owns the journal, then delete the lock file. Record `FileReplay::head()` in monitoring after each batch, and compare it at start-up.
+Keep the MAC key of the journal in a key store. The journal holds an operating-system lock on `<path>.lock` while open; the kernel releases it when the process exits, so a crashed switch restarts without manual steps. A torn final entry left by a crash is dropped at load. The journal and lock are created with mode 0600. When the store is full, `check_and_insert` refuses before writing anything, so a refused message can be retried. Record `FileReplay::head()` in monitoring after each batch, and compare it at start-up.
 
 ## 10. Integrate a receiving party
 
@@ -110,7 +110,7 @@ Act only after `open` returns `Ok`. Treat every error as a rejection; do not ret
 ## 11. Integrate an issuer
 
 ```rust,ignore
-let issuer = Issuer::new("issuer-1", certified_key, &master_seed, COIN)?;
+let issuer = Issuer::new(&issuer_certificate, certified_key, &master_seed, COIN)?; // key must match the certificate
 let (delegation, token_key) = issuer.delegate(SigSuite::MlDsa65, product, day_index, day_start, day_end)?;
 let token = Issuer::issue(&delegation, &token_key, now, now + 3600, &claims)?;
 ```

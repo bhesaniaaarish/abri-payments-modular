@@ -272,10 +272,18 @@ impl KemPublicKey {
         let mlkem = d.bytes(4096)?.to_vec();
         let classical = d.bytes(256)?.to_vec();
         EncapsulationKey::new(suite.mlkem(), &mlkem)?;
-        if suite.classical().is_none() != classical.is_empty() {
-            return Err(Error::Format(
-                "classical key presence does not match the suite",
-            ));
+        match suite.classical() {
+            None if classical.is_empty() => {}
+            // Parsing checks the point (on the curve, right length) at load, not at first use.
+            Some(alg) if !classical.is_empty() => {
+                agreement::ParsedPublicKey::try_from(&AgreePublic::new(alg, &classical))
+                    .map_err(|_| Error::Format("invalid classical key establishment key"))?;
+            }
+            _ => {
+                return Err(Error::Format(
+                    "classical key presence does not match the suite",
+                ))
+            }
         }
         Ok(Self {
             suite,
@@ -709,6 +717,11 @@ impl SigSuite {
     fn composite(self) -> bool {
         self.classic().is_some()
     }
+
+    /// True when the suite pairs ML-DSA with a classical signature.
+    pub fn is_composite(self) -> bool {
+        self.composite()
+    }
 }
 
 /// A signature verification key.
@@ -754,6 +767,14 @@ impl VerifyingKey {
             return Err(Error::Format(
                 "classical key presence does not match the suite",
             ));
+        }
+        // Both halves are parsed by the module at load, so a malformed key is refused when a
+        // certificate is decoded rather than at the first verification.
+        signature::ParsedPublicKey::new(suite.mldsa_verify(), &mldsa)
+            .map_err(|_| Error::Format("invalid ML-DSA key"))?;
+        if let Some(c) = suite.classic() {
+            signature::ParsedPublicKey::new(c.verify_alg(), &classic)
+                .map_err(|_| Error::Format("invalid classical signature key"))?;
         }
         Ok(Self {
             suite,

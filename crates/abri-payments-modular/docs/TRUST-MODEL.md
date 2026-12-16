@@ -11,7 +11,7 @@ The root signs four kinds of statement and nothing else:
 | Statement | Says | Signature context |
 |---|---|---|
 | Certificate | This identifier, in this role, holds these keys, in this window | `APM-CERT-v1` |
-| Revocation list | These serials are withdrawn (sequence n replaces every list below n) | `APM-REVOCATION-v1` |
+| Revocation list | These serials are withdrawn (sequence n replaces every list below n and must contain every serial they named) | `APM-REVOCATION-v1` |
 | Break notice | These primitives are broken from this time (sequence n replaces every notice below n) | `APM-BREAK-NOTICE-v1` |
 | (by a certified issuer) Delegation | This token key may sign tokens in this window | `APM-DELEGATION-v1` |
 
@@ -57,7 +57,7 @@ A sender other than the author must be a switch and must name the inbound digest
 
 ## Keys from one seed
 
-Issuers, and any party that wants recoverable keys, derive signing keys from one seed along BIP-44 style paths `m/44'/coin'/account'/change'/index'`. Every level is hardened, because ML-DSA has no public child derivation. Each node yields a 32-byte ML-DSA seed. Backing up one seed backs up every ML-DSA key; composite suites add an ECDSA key that must be backed up on its own.
+Issuers, and any party that wants recoverable keys, derive signing keys from one seed along BIP-44 style paths `m/44'/coin'/account'/change'/index'`. Every level is hardened, because ML-DSA has no public child derivation. Each node yields a 32-byte ML-DSA seed. Backing up one seed backs up every ML-DSA key. The classical half of a composite suite (ECDSA or Ed25519) is not derived: `Node::signing_key` refuses a composite suite, and `Node::composite_signing_key` takes the backed-up classical key, so a restore can never silently produce a different identity.
 
 An issuer delegates one derived key per window (for example per day): `index` counts windows, `account` separates products. A leaked token key signs nothing after its window, and the issuer never exposes its certified key to online signing.
 

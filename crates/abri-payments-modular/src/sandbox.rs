@@ -9,7 +9,7 @@
 //! own root ceremony; see `docs/IMPLEMENTATION.md`.
 
 use crate::agility::{AlgorithmPolicy, Profile};
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::issuer::{Delegation, IssuedToken, Issuer};
 use crate::party::{Credential, Participant, ReceivingParty, Sdk, Switch};
 use crate::replay::MemoryReplay;
@@ -78,8 +78,14 @@ impl Network {
     ///
     /// # Errors
     ///
-    /// Any error of key generation or certification.
+    /// [`Error::Argument`] when a party has an empty profile list; any error of key
+    /// generation or certification.
     pub fn new(layout: &Layout) -> Result<Self> {
+        if layout.party_a.is_empty() || layout.switch.is_empty() || layout.party_b.is_empty() {
+            return Err(Error::Argument(
+                "every participant needs at least one profile",
+            ));
+        }
         let root = TrustRoot::new(SigningKey::generate(SigSuite::MlDsa87EcdsaP384)?);
         let mut trust = TrustStore::new(root.anchor().clone());
         let mut serial = 0u64;
@@ -121,10 +127,10 @@ impl Network {
         for p in &layout.party_b {
             b.push(certify(&mut trust, PARTY_B, Role::Party, *p, true)?);
         }
-        let issuer_sig = issuer_cred_key.into_signing_key();
+        let (issuer_cert, issuer_sig) = issuer_cred_key.into_parts();
         let mut seed = [0u8; 64];
         aws_lc_rs::rand::fill(&mut seed)?;
-        let issuer = Issuer::new(ISSUER, issuer_sig, &seed, 1)?;
+        let issuer = Issuer::new(&issuer_cert, issuer_sig, &seed, 1)?;
         let (delegation, token_key) = issuer.delegate(SigSuite::MlDsa65, 0, 0, T0, T0 + YEAR)?;
         let party = |id: &str, role, creds, profiles: &[Profile]| -> Result<Participant> {
             Participant::new(

@@ -43,6 +43,10 @@ const VERSION: u8 = 1;
 pub const MAX_TOKENS: usize = 16;
 /// Largest envelope accepted (payload plus overhead).
 pub const MAX_ENVELOPE: usize = MAX_FIELD + (1 << 18);
+/// Largest body accepted.
+const MAX_BODY: usize = MAX_FIELD + (1 << 17);
+/// Smallest body: commitment, nonce and tag.
+const MIN_BODY: usize = 48 + NONCE_LEN + 16;
 
 /// Application content: issuer tokens and an opaque payload.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -55,14 +59,29 @@ pub struct Message {
 
 impl Message {
     /// Encoding.
-    pub fn to_bytes(&self) -> Vec<u8> {
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Argument`] for more than [`MAX_TOKENS`] tokens or an encoding above
+    /// [`MAX_FIELD`], which no receiver would accept.
+    pub fn to_bytes(&self) -> Result<Vec<u8>> {
+        if self.tokens.len() > MAX_TOKENS {
+            return Err(Error::Argument("too many tokens"));
+        }
+        if self.payload.len() > MAX_FIELD {
+            return Err(Error::Argument("payload above the 16 MiB limit"));
+        }
         let mut e = Enc::new();
         e.u8(self.tokens.len() as u8);
         for t in &self.tokens {
             t.encode(&mut e);
         }
         e.bytes(&self.payload);
-        e.finish()
+        let out = e.finish();
+        if out.len() > MAX_FIELD {
+            return Err(Error::Argument("message above the 16 MiB limit"));
+        }
+        Ok(out)
     }
 
     /// Strict decoding.
@@ -309,7 +328,7 @@ impl Envelope {
             return Err(Error::Format("not an envelope"));
         }
         let header_bytes = d.bytes(1024)?.to_vec();
-        let body = d.bytes(MAX_FIELD + (1 << 17))?.to_vec();
+        let body = d.bytes(MAX_BODY)?.to_vec();
         let sender_sig = d.bytes(1 << 14)?.to_vec();
         let wrap = Wrap::from_bytes(d.bytes(1 << 14)?)?;
         let hop = Hop::from_bytes(d.bytes(1 << 14)?)?;
@@ -318,7 +337,7 @@ impl Envelope {
         if header.to_bytes() != header_bytes {
             return Err(Error::Format("non-canonical header"));
         }
-        if body.len() < 48 + NONCE_LEN + 16 {
+        if body.len() < MIN_BODY {
             return Err(Error::Format("body too short"));
         }
         Ok(Self {
@@ -393,9 +412,7 @@ pub(crate) fn seal_body(
 
 /// Checks the commitment and decrypts the inner part.
 pub(crate) fn open_body(header_bytes: &[u8], body: &[u8], dek: &[u8; KEY_LEN]) -> Result<Inner> {
-    if body[..48] != dek_commit(dek) {
-        return Err(Error::Verify("data key commitment"));
-    }
+    check_commit(body, dek)?;
     let mut nonce = [0u8; NONCE_LEN];
     nonce.copy_from_slice(&body[48..48 + NONCE_LEN]);
     let mut buf = Zeroizing::new(body[48 + NONCE_LEN..].to_vec());
@@ -411,10 +428,11 @@ pub(crate) fn open_body(header_bytes: &[u8], body: &[u8], dek: &[u8; KEY_LEN]) -
 
 /// Checks the commitment alone (route mode, where the switch does not decrypt).
 pub(crate) fn check_commit(body: &[u8], dek: &[u8; KEY_LEN]) -> Result<()> {
-    if body[..48] != dek_commit(dek) {
-        return Err(Error::Verify("data key commitment"));
+    if body.len() < MIN_BODY {
+        return Err(Error::Format("body too short"));
     }
-    Ok(())
+    aws_lc_rs::constant_time::verify_slices_are_equal(&body[..48], &dek_commit(dek))
+        .map_err(|_| Error::Verify("data key commitment"))
 }
 
 fn kek(
@@ -499,7 +517,7 @@ pub fn kem_fingerprint(k: &KemPublicKey) -> [u8; 32] {
     out
 }
 
-/// Assembles an envelope from its parts.
+/// Assembles an envelope from its parts, refusing one that no receiver would decode.
 pub(crate) fn assemble(
     header: Header,
     header_bytes: Vec<u8>,
@@ -507,15 +525,24 @@ pub(crate) fn assemble(
     sender_sig: Vec<u8>,
     wrap: Wrap,
     hop: Hop,
-) -> Envelope {
-    Envelope {
+) -> Result<Envelope> {
+    if body.len() > MAX_BODY {
+        return Err(Error::Argument("body above the limit a receiver accepts"));
+    }
+    let env = Envelope {
         header,
         header_bytes,
         body,
         sender_sig,
         wrap,
         hop,
+    };
+    if env.to_bytes().len() > MAX_ENVELOPE {
+        return Err(Error::Argument(
+            "envelope above the limit a receiver accepts",
+        ));
     }
+    Ok(env)
 }
 
 pub(crate) fn new_inner(author_key: [u8; 32], message: Vec<u8>, author_sig: Vec<u8>) -> Inner {

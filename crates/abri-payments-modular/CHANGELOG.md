@@ -4,6 +4,8 @@
 
 First release, by Aarish Bhesania.
 
+- All 21 findings of the 16 December 2026 review resolved (docs/REVIEW-2026-12-16.md): crash-safe replay journal with an OS lock and 0600 files, no message lost on a full store, break notices honour their effective time, composite keys never silently re-derived, cumulative revocation lists, keys validated at decode, oversize messages refused at seal, FIPS check inside every participant constructor.
+
 - SDK, central switch (route, inspect and route, translate) and party roles.
 - Third-party issuers with BIP-44 style derived token keys, delegations and tokens.
 - One trust root: role certificates, sequenced revocation lists, break notices.

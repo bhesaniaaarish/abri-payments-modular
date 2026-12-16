@@ -85,7 +85,7 @@ Every signature is over `lp(context) ‖ message`. Composite signatures are `lp(
 6. Policy: KEM suite and sender suite configured and secure; hop suite secure.
 7. Unwrap the data key; check the commitment.
 8. (Full open) Decrypt with the header as associated data; verify the author in role SDK; verify every token chain.
-9. Record the replay key, durably for `FileReplay`, before returning success.
+9. Record the replay key, durably for `FileReplay`, before returning success. The store checks for room before it writes, so an error means nothing was recorded; compaction is maintenance and never fails an acceptance.
 
 ## Secrets in memory
 

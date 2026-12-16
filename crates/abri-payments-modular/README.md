@@ -83,6 +83,7 @@ assert_eq!(opened.message, msg);
 | [Use cases and sample flows](docs/USE-CASES.md) | Every flow, step by step |
 | [Developer guide](docs/DEVELOPER-GUIDE.md) | From first build to production, by task |
 | [Benchmarks](docs/BENCHMARKS.md) | Measured cost of every step |
+| [Review of 16 December 2026](docs/REVIEW-2026-12-16.md) | Every finding of the external review and its fix |
 | [Approved algorithms](docs/APPROVED-ALGORITHMS.md) | Which primitive comes from where, and its NIST status |
 
 ## Status

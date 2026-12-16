@@ -86,7 +86,7 @@ let policy = AlgorithmPolicy::new(Profile::HYBRID, &[Profile::NIST_HYBRID, Profi
 // later, the operator publishes:
 let notice = BreakNotice::issue(&root, 1, now, BTreeSet::from([Primitive::X25519, Primitive::EcdsaP384]))?;
 // every party:
-party.policy.apply(&anchor, &BreakNotice::from_bytes(&wire)?)?;
+party.policy.apply(&anchor, &BreakNotice::from_bytes(&wire)?, now)?; // in force from its effective time
 ```
 
 After the notice, `seal` picks ML-KEM-1024 and ML-DSA-87, messages already sealed under the hybrid still open (ML-KEM-768 and ML-DSA-65 are intact), and a forged or replayed notice is refused.

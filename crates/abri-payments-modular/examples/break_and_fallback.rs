@@ -40,11 +40,11 @@ fn main() -> Result<()> {
         let anchor = party.trust.anchor().clone();
         let changed = party
             .policy
-            .apply(&anchor, &BreakNotice::from_bytes(&wire)?)?;
+            .apply(&anchor, &BreakNotice::from_bytes(&wire)?, now)?;
         println!(
             "{} switched: {changed}, now {:?}",
             party.id(),
-            party.active_profile()?
+            party.active_profile(now)?
         );
     }
 

@@ -60,9 +60,10 @@ impl Credential {
         &self.cert
     }
 
-    /// Releases the signing key (for an issuer, whose certified key signs delegations).
-    pub fn into_signing_key(self) -> SigningKey {
-        self.sig
+    /// Releases the certificate and the signing key (for an issuer, whose certified key signs
+    /// delegations).
+    pub fn into_parts(self) -> (Certificate, SigningKey) {
+        (self.cert, self.sig)
     }
 }
 
@@ -126,7 +127,9 @@ impl Participant {
     /// # Errors
     ///
     /// [`Error::Argument`] for a bad identifier, no credentials, or a credential whose
-    /// certificate names another subject or role.
+    /// certificate names another subject or role; [`Error::NotFips`] in a build with the
+    /// `fips` feature when the module is not in FIPS mode. No participant can be built without
+    /// this check, so a deployment cannot forget it.
     pub fn new(
         id: &str,
         role: Role,
@@ -135,6 +138,9 @@ impl Participant {
         policy: AlgorithmPolicy,
         replay: Box<dyn ReplayStore>,
     ) -> Result<Self> {
+        if cfg!(feature = "fips") {
+            crate::runtime::Runtime::new(crate::runtime::Mode::RequireFips)?;
+        }
         check_id(id.as_bytes())?;
         if creds.is_empty() {
             return Err(Error::Argument("a participant needs a credential"));
@@ -169,13 +175,13 @@ impl Participant {
         &self.id
     }
 
-    /// The profile this party seals with now.
+    /// The profile this participant seals with at `now`.
     ///
     /// # Errors
     ///
     /// [`Error::Policy`] when every profile is broken.
-    pub fn active_profile(&self) -> Result<Profile> {
-        self.policy.active()
+    pub fn active_profile(&self, now: u64) -> Result<Profile> {
+        self.policy.active(now)
     }
 
     /// Picks one profile for the next hop: the first in preference order for which this party
@@ -184,10 +190,15 @@ impl Participant {
     /// and key establishment suites in step with what the recipient was certified for.
     fn choose(&self, id: &str, role: Role, now: u64) -> Result<(&Credential, Certificate)> {
         let certs = self.trust.valid(id, role, now);
-        for p in self.policy.preference() {
+        for p in self.policy.preference(now) {
+            // Own credential: right suite, inside its window and not revoked in our own store,
+            // so a revoked participant stops here instead of at the next hop.
             let own = self.creds.iter().find(|c| {
                 let (a, b) = c.cert.validity();
-                c.cert.sig_key().suite() == p.sig && a <= now && now < b
+                c.cert.sig_key().suite() == p.sig
+                    && a <= now
+                    && now < b
+                    && !self.trust.is_revoked(c.cert.serial())
             });
             let theirs = certs
                 .iter()
@@ -237,7 +248,7 @@ impl Participant {
         let hop_sig = signer
             .sig
             .sign(HOP_CONTEXT, &hop_tbs(&digest, &wrap, &self.id, &fp))?;
-        Ok(assemble(
+        assemble(
             header,
             header_bytes,
             body,
@@ -248,7 +259,7 @@ impl Participant {
                 signer_key: fp,
                 signature: hop_sig,
             },
-        ))
+        )
     }
 
     fn check_tokens(&self, m: &Message, now: u64) -> Result<()> {
@@ -259,7 +270,7 @@ impl Participant {
             t.verify(&self.trust, now)?;
             // A token signed under a retired suite is refused like any other signature.
             for suite in t.suites(&self.trust, now)? {
-                self.policy.accept_sig(suite)?;
+                self.policy.accept_sig(suite, now)?;
             }
         }
         Ok(())
@@ -314,8 +325,9 @@ impl Participant {
             &env.hop_tbs(),
             &env.hop.signature,
         )?;
-        self.policy.accept(env.wrap.kem, sender.sig_key().suite())?;
-        self.policy.accept_sig(hop.sig_key().suite())?;
+        self.policy
+            .accept(env.wrap.kem, sender.sig_key().suite(), now)?;
+        self.policy.accept_sig(hop.sig_key().suite(), now)?;
         let cred = self
             .creds
             .iter()
@@ -348,7 +360,7 @@ impl Participant {
             &author_tbs(h, &inner.author_key, &inner.message),
             &inner.author_sig,
         )?;
-        self.policy.accept_sig(author.sig_key().suite())?;
+        self.policy.accept_sig(author.sig_key().suite(), now)?;
         let message = Message::from_bytes(&inner.message)?;
         self.check_tokens(&message, now)?;
         Ok(FullOpen {
@@ -405,7 +417,8 @@ impl Sdk {
     /// # Errors
     ///
     /// [`Error::Trust`] or [`Error::Verify`] for a bad token; [`Error::Policy`] when no usable
-    /// suite is shared with the switch; [`Error::Argument`] for a bad lifetime.
+    /// suite is shared with the switch; [`Error::Argument`] for a bad lifetime, more than
+    /// [`MAX_TOKENS`] tokens, or a message too large for any receiver to open.
     pub fn seal(
         &self,
         destination: &str,
@@ -425,7 +438,7 @@ impl Sdk {
         let header = Header {
             msg_id: new_msg_id()?,
             created_at: now,
-            expires_at: now + ttl,
+            expires_at: now.saturating_add(ttl),
             kind,
             author: p.id.clone(),
             destination: destination.to_owned(),
@@ -433,7 +446,9 @@ impl Sdk {
             sender_key: fp,
             prior: None,
         };
-        let msg = message.to_bytes();
+        // Refused here, before anything is signed: a receiver refuses larger messages, so a
+        // seal that succeeded would deliver a message nobody can open.
+        let msg = message.to_bytes()?;
         let author_sig = signer
             .sig
             .sign(AUTHOR_CONTEXT, &author_tbs(&header, &fp, &msg))?;

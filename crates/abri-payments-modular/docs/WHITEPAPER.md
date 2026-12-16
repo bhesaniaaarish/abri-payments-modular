@@ -120,9 +120,10 @@ Each party lists profiles in order of preference. The trust root publishes a bre
 1. verifies the signature against the pinned root;
 2. refuses it if its sequence is not newer, or if it drops a primitive an earlier notice named;
 3. refuses it if it breaks the root suite itself (the root must rotate first);
-4. switches its sealing profile to the first profile with no broken primitive, or failing that the first whose suites each keep one intact component.
+4. records it; from the notice's effective time on, it seals with the first profile with no broken primitive, or failing that the first whose suites each keep one intact component, and refuses retired suites everywhere. A notice with an effective time in the past takes effect at once; one in the future schedules a cutover, which `AlgorithmPolicy::pending` reports;
+5. if no configured profile stays secure at that time, stops operating rather than use a broken one.
 
-Inbound messages are accepted while each of their suites keeps one intact component, since that is the guarantee a hybrid gives. Senders and recipients choose a profile jointly: the sender picks the first profile for which it holds a signing credential and the next hop holds a key establishment certificate. A sender cannot force a weaker suite on a receiver, because a receiver refuses suites outside its own configured profiles for the sender and hop signatures and for key establishment.
+Inbound messages are accepted while each of their suites keeps one intact component, since that is the guarantee a hybrid gives. Senders and recipients choose a profile jointly: the sender picks the first profile for which it holds a signing credential and the next hop holds a key establishment certificate. A sender cannot force a weaker suite on a receiver, because a receiver refuses a key establishment suite or sender signature suite that appears in none of its configured profiles. The two are checked separately, not as a pair: in route mode the switch chooses the key establishment suite on the second hop while the sender signature was chosen on the first. Hop, author, token and token issuer signatures must be secure.
 
 The root key itself should use a composite suite (ML-DSA-87 with ECDSA P-384), so a single algorithm break cannot be used to forge a notice.
 
@@ -144,6 +145,8 @@ Each hop records SHA-384 of (author, message identifier) until the message expir
 - Route mode does not let the switch check tokens; party B checks them at open.
 - One recipient per wrap. Multicast is several envelopes.
 - Tokens are checked against the clock of each party that checks them, so a token must stay valid until the message reaches party B.
+- Tokens are authenticated but not single-use: the crate does not record token identifiers, so the same token can ride in several messages. A scheme in which a token is spent (a voucher redeemed once) keeps its own spent-token register at the issuer or at party B.
+- A participant keeps working without a call to `Runtime::new`, but in a build with the `fips` feature `Participant::new` itself refuses to construct anything unless the module is in FIPS mode.
 - The time source is the caller's. A party with a wrong clock refuses valid messages or accepts expired ones within its skew.
 - The sandbox generates keys in memory. Production keys belong in hardware or a key store with export controls; the crate takes keys as values.
 - This is version 0.1.0 and has not had an external audit.

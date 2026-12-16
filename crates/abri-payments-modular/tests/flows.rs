@@ -203,7 +203,7 @@ fn revoking_the_issuer_cuts_every_token() {
 fn a_break_notice_moves_every_party_to_the_fallback() {
     let mut n = net();
     assert_eq!(
-        n.party_a.participant().active_profile().unwrap(),
+        n.party_a.participant().active_profile(NOW).unwrap(),
         Profile::HYBRID
     );
     let notice = BreakNotice::issue(
@@ -221,9 +221,12 @@ fn a_break_notice_moves_every_party_to_the_fallback() {
         n.party_b.participant(),
     ] {
         let anchor = p.trust.anchor().clone();
-        assert!(p.policy.apply(&anchor, &notice).unwrap());
-        assert_eq!(p.active_profile().unwrap(), Profile::PURE_PQ);
-        assert!(p.policy.apply(&anchor, &notice).is_err(), "replayed notice");
+        assert!(p.policy.apply(&anchor, &notice, NOW).unwrap());
+        assert_eq!(p.active_profile(NOW).unwrap(), Profile::PURE_PQ);
+        assert!(
+            p.policy.apply(&anchor, &notice, NOW).is_err(),
+            "replayed notice"
+        );
     }
     let env = n
         .party_a
@@ -246,10 +249,10 @@ fn a_hybrid_survives_one_broken_component() {
     n.party_b
         .participant()
         .policy
-        .apply(&anchor, &notice)
+        .apply(&anchor, &notice, NOW)
         .unwrap();
     assert_eq!(
-        n.party_b.participant().active_profile().unwrap(),
+        n.party_b.participant().active_profile(NOW).unwrap(),
         Profile::NIST_HYBRID
     );
     let env = n
@@ -268,7 +271,7 @@ fn a_forged_notice_is_ignored() {
         BreakNotice::issue(&other.root, 1, NOW, BTreeSet::from([Primitive::MlKem1024])).unwrap();
     let anchor = n.party_a.participant().trust.anchor().clone();
     assert!(matches!(
-        n.party_a.participant().policy.apply(&anchor, &forged),
+        n.party_a.participant().policy.apply(&anchor, &forged, NOW),
         Err(Error::Verify(_))
     ));
 }
@@ -365,7 +368,7 @@ fn a_token_under_a_retired_suite_is_refused() {
     n.party_a
         .participant()
         .policy
-        .apply(&anchor, &notice)
+        .apply(&anchor, &notice, NOW)
         .unwrap();
     assert!(matches!(
         n.party_a.seal(PARTY_B, PAYMENT, &m, NOW, 600),
@@ -377,4 +380,128 @@ fn a_token_under_a_retired_suite_is_refused() {
         payload: b"status".to_vec(),
     };
     n.party_a.seal(PARTY_B, PAYMENT, &bare, NOW, 600).unwrap();
+}
+
+#[test]
+fn review_a01_a_message_no_receiver_could_open_is_refused_at_seal() {
+    let n = net();
+    let big = Message {
+        tokens: vec![],
+        payload: vec![0; abri_payments_modular::MAX_FIELD + 1],
+    };
+    assert!(matches!(
+        n.party_a.seal(PARTY_B, PAYMENT, &big, NOW, 600),
+        Err(Error::Argument(_))
+    ));
+    let t = n.token(NOW, b"x").unwrap();
+    let many = Message {
+        tokens: vec![t; 17],
+        payload: vec![],
+    };
+    assert!(matches!(many.to_bytes(), Err(Error::Argument(_))));
+}
+
+#[test]
+fn review_a04_a_notice_takes_effect_at_its_effective_time() {
+    let mut n = net();
+    let at = NOW + 3600;
+    let notice = BreakNotice::issue(
+        &n.root,
+        1,
+        at,
+        BTreeSet::from([Primitive::X25519, Primitive::EcdsaP384]),
+    )
+    .unwrap();
+    let p = n.party_a.participant();
+    let anchor = p.trust.anchor().clone();
+    assert!(
+        p.policy.apply(&anchor, &notice, NOW).unwrap(),
+        "the profile will change"
+    );
+    assert_eq!(
+        p.active_profile(NOW).unwrap(),
+        Profile::HYBRID,
+        "not yet in force"
+    );
+    assert!(p.policy.pending(NOW).is_some());
+    assert_eq!(
+        p.active_profile(at).unwrap(),
+        Profile::PURE_PQ,
+        "in force at the cutover"
+    );
+    assert!(p.policy.pending(at).is_none());
+}
+
+#[test]
+fn review_b02_an_empty_profile_list_is_an_error() {
+    let layout = Layout {
+        party_a: vec![],
+        switch: vec![Profile::PURE_PQ],
+        party_b: vec![Profile::PURE_PQ],
+    };
+    assert!(matches!(Network::new(&layout), Err(Error::Argument(_))));
+}
+
+#[test]
+fn review_b06_a_revoked_participant_stops_sealing_itself() {
+    let mut n = net();
+    let serials: BTreeSet<u64> = (2..=4).collect(); // party A's three certificates in the sandbox
+    let r = n.root.revoke(1, NOW, serials).unwrap();
+    n.party_a.participant().trust.apply_revocation(&r).unwrap();
+    let m = Message {
+        tokens: vec![],
+        payload: b"x".to_vec(),
+    };
+    assert!(matches!(
+        n.party_a.seal(PARTY_B, PAYMENT, &m, NOW, 600),
+        Err(Error::Policy(_))
+    ));
+}
+
+#[test]
+fn review_b07_a_list_cannot_un_revoke() {
+    let mut n = net();
+    let r1 = n.root.revoke(1, NOW, BTreeSet::from([1, 2])).unwrap();
+    let r2 = n.root.revoke(2, NOW, BTreeSet::from([2])).unwrap();
+    let r3 = n.root.revoke(3, NOW, BTreeSet::from([1, 2, 3])).unwrap();
+    let t = &mut n.party_b.participant().trust;
+    t.apply_revocation(&r1).unwrap();
+    assert!(matches!(t.apply_revocation(&r2), Err(Error::Trust(_))));
+    t.apply_revocation(&r3).unwrap();
+    assert!(t.is_revoked(1) && t.is_revoked(3));
+}
+
+#[test]
+fn review_b04_a_malformed_key_is_refused_at_decode() {
+    use abri_payments_modular::suite::{SigningKey, VerifyingKey};
+    let k = SigningKey::generate(SigSuite::MlDsa65EcdsaP384).unwrap();
+    let mut b = k.public().to_bytes();
+    let last = b.len() - 1;
+    b[last] ^= 0xFF; // corrupt the ECDSA point
+    assert!(VerifyingKey::from_bytes(&b).is_err());
+    VerifyingKey::from_bytes(&k.public().to_bytes()).unwrap();
+}
+
+#[test]
+fn review_b09_an_issuer_key_must_match_its_certificate() {
+    use abri_payments_modular::issuer::Issuer;
+    use abri_payments_modular::suite::SigningKey;
+    use abri_payments_modular::trust::{CertificateRequest, Role};
+    let n = net();
+    let key = SigningKey::generate(SigSuite::MlDsa87).unwrap();
+    let other = SigningKey::generate(SigSuite::MlDsa87).unwrap();
+    let cert = n
+        .root
+        .certify(CertificateRequest {
+            serial: 900,
+            subject: "issuer-9".into(),
+            role: Role::Issuer,
+            not_before: T0,
+            not_after: T0 + 10,
+            sig_key: key.public().clone(),
+            kem_key: None,
+        })
+        .unwrap();
+    assert!(Issuer::new(&cert, other, &[1u8; 32], 1).is_err());
+    Issuer::new(&cert, key, &[1u8; 32], 1).unwrap();
 }

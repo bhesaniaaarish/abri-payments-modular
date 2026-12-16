@@ -16,7 +16,7 @@
 use crate::derive::{bip44, Node};
 use crate::error::{Error, Result};
 use crate::suite::{SigSuite, SigningKey, VerifyingKey};
-use crate::trust::{Role, TrustStore};
+use crate::trust::{Certificate, Role, TrustStore};
 use crate::wire::{check_id, Dec, Enc};
 
 const DELEGATION_CONTEXT: &[u8] = b"APM-DELEGATION-v1";
@@ -230,13 +230,24 @@ pub struct Issuer {
 }
 
 impl Issuer {
-    /// An issuer `id` with its certified key, a master seed and the BIP-44 coin type the
-    /// scheme assigns to token keys.
+    /// An issuer with its certificate, the signing key that certificate names, a master seed
+    /// and the BIP-44 coin type the scheme assigns to token keys.
     ///
     /// # Errors
     ///
-    /// [`Error::Argument`] for a bad identifier or seed.
-    pub fn new(id: &str, certified: SigningKey, seed: &[u8], coin: u32) -> Result<Self> {
+    /// [`Error::Argument`] when the certificate is not an issuer certificate, or names another
+    /// key than `certified` (every delegation would then fail at the verifier), or for a bad
+    /// seed.
+    pub fn new(cert: &Certificate, certified: SigningKey, seed: &[u8], coin: u32) -> Result<Self> {
+        if cert.role() != Role::Issuer {
+            return Err(Error::Argument("not an issuer certificate"));
+        }
+        if cert.sig_key() != certified.public() {
+            return Err(Error::Argument(
+                "signing key does not match the issuer certificate",
+            ));
+        }
+        let id = cert.subject();
         check_id(id.as_bytes())?;
         Ok(Self {
             id: id.to_owned(),

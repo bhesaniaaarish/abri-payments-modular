@@ -8,7 +8,8 @@
 //! as primary and lists fallbacks in order of preference. Parties hold certificates for every
 //! profile they may need. When the trust root publishes a [`BreakNotice`] naming broken
 //! primitives, every party that applies it:
-//! - stops sealing, routing and accepting under any suite that uses a broken primitive;
+//! - from the notice's `effective_at` time on, stops sealing, routing and accepting under any
+//!   suite that has no intact component left;
 //! - selects the first profile in its list whose primitives are all intact;
 //! - refuses notices that are older than the newest one applied (no rollback).
 //!
@@ -202,7 +203,10 @@ impl BreakNotice {
 #[derive(Clone, Debug)]
 pub struct AlgorithmPolicy {
     profiles: Vec<Profile>,
-    broken: BTreeSet<Primitive>,
+    // Retired before the newest notice takes effect.
+    before: BTreeSet<Primitive>,
+    // Retired once the newest notice takes effect (always a superset of `before`).
+    latest: BTreeSet<Primitive>,
     sequence: u64,
     effective_at: u64,
 }
@@ -223,19 +227,23 @@ impl AlgorithmPolicy {
         }
         Ok(Self {
             profiles,
-            broken: BTreeSet::new(),
+            before: BTreeSet::new(),
+            latest: BTreeSet::new(),
             sequence: 0,
             effective_at: 0,
         })
     }
 
-    /// Verifies and applies a notice. Returns true when the active profile changed.
+    /// Verifies and records a notice. It takes effect at its `effective_at` time: from then on
+    /// every method that takes `now` treats its primitives as retired. Returns true when the
+    /// active profile at the effective time differs from the one in force now (including the
+    /// case where no profile survives, in which the participant stops at that time).
     ///
     /// # Errors
     ///
     /// [`Error::Verify`] for a bad signature; [`Error::Policy`] for a stale notice, for a notice
-    /// that drops a primitive an earlier one named, or when no profile survives.
-    pub fn apply(&mut self, anchor: &VerifyingKey, n: &BreakNotice) -> Result<bool> {
+    /// that drops a primitive an earlier one named, or for one that retires the root's suite.
+    pub fn apply(&mut self, anchor: &VerifyingKey, n: &BreakNotice, now: u64) -> Result<bool> {
         anchor
             .verify(
                 NOTICE_CONTEXT,
@@ -246,7 +254,7 @@ impl AlgorithmPolicy {
         if n.sequence <= self.sequence {
             return Err(Error::Policy("stale break notice"));
         }
-        if !self.broken.is_subset(&n.broken) {
+        if !self.latest.is_subset(&n.broken) {
             return Err(Error::Policy("a notice may not restore a broken primitive"));
         }
         if !secure(anchor.suite().primitives(), &n.broken) {
@@ -254,41 +262,55 @@ impl AlgorithmPolicy {
                 "the notice breaks the root suite itself; rotate the root",
             ));
         }
-        let before = self.active().ok();
-        let mut next = self.clone();
-        next.broken = n.broken.clone();
-        next.sequence = n.sequence;
-        next.effective_at = n.effective_at;
-        let after = next.active()?;
-        *self = next;
-        Ok(before != Some(after))
+        let current = self.active(now).ok();
+        if now >= self.effective_at {
+            self.before = self.latest.clone();
+        }
+        self.latest = n.broken.clone();
+        self.sequence = n.sequence;
+        self.effective_at = n.effective_at;
+        let after = self.active(n.effective_at.max(now)).ok();
+        Ok(current != after)
     }
 
-    /// The profile to seal with: the first with no broken primitive; failing that, the first
-    /// whose suites each keep one intact component (a hybrid survives one break).
+    /// The primitives retired at time `now`.
+    pub fn broken(&self, now: u64) -> &BTreeSet<Primitive> {
+        if now >= self.effective_at {
+            &self.latest
+        } else {
+            &self.before
+        }
+    }
+
+    /// The newest notice that has not taken effect yet: its effective time and its set.
+    pub fn pending(&self, now: u64) -> Option<(u64, &BTreeSet<Primitive>)> {
+        (now < self.effective_at).then_some((self.effective_at, &self.latest))
+    }
+
+    /// The profile to seal with at `now`: the first with no retired primitive; failing that,
+    /// the first whose suites each keep one intact component (a hybrid survives one break).
     ///
     /// # Errors
     ///
-    /// [`Error::Policy`] when no profile is secure.
-    pub fn active(&self) -> Result<Profile> {
-        self.profiles
-            .iter()
+    /// [`Error::Policy`] when no profile is secure: the participant stops rather than use one.
+    pub fn active(&self, now: u64) -> Result<Profile> {
+        self.preference(now)
+            .first()
             .copied()
-            .find(|p| p.primitives().is_disjoint(&self.broken))
-            .or_else(|| self.usable().next())
             .ok_or(Error::Policy("every configured profile is broken"))
     }
 
-    /// Profiles to try in order: those with no broken primitive first, then those whose
-    /// suites each keep one intact component.
-    pub fn preference(&self) -> Vec<Profile> {
+    /// Profiles to try in order at `now`: those with no retired primitive first, then those
+    /// whose suites each keep one intact component.
+    pub fn preference(&self, now: u64) -> Vec<Profile> {
+        let broken = self.broken(now);
         let mut v: Vec<Profile> = self
             .profiles
             .iter()
             .copied()
-            .filter(|p| p.primitives().is_disjoint(&self.broken))
+            .filter(|p| p.primitives().is_disjoint(broken))
             .collect();
-        for p in self.usable() {
+        for p in self.usable(now) {
             if !v.contains(&p) {
                 v.push(p);
             }
@@ -296,31 +318,38 @@ impl AlgorithmPolicy {
         v
     }
 
-    /// Profiles in preference order whose suites each keep one intact component.
-    pub fn usable(&self) -> impl Iterator<Item = Profile> + '_ {
+    /// Profiles in preference order whose suites each keep one intact component at `now`.
+    pub fn usable(&self, now: u64) -> Vec<Profile> {
+        let broken = self.broken(now);
         self.profiles
             .iter()
             .copied()
-            .filter(|p| self.profile_secure(*p))
+            .filter(|p| {
+                !broken.contains(&Primitive::Aes256Gcm)
+                    && secure(p.kem.primitives(), broken)
+                    && secure(p.sig.primitives(), broken)
+            })
+            .collect()
     }
 
-    fn profile_secure(&self, p: Profile) -> bool {
-        !self.broken.contains(&Primitive::Aes256Gcm)
-            && secure(p.kem.primitives(), &self.broken)
-            && secure(p.sig.primitives(), &self.broken)
-    }
-
-    /// Checks suites seen on an inbound message. A hybrid suite stays acceptable while one of
-    /// its components is intact, which is the point of a hybrid. A suite outside the configured profiles is
-    /// refused too, so a sender cannot pick a weaker suite than the receiver accepts.
+    /// Checks the key establishment suite and the sender signature suite of an inbound
+    /// message at `now`. A hybrid suite stays acceptable while one of its components is
+    /// intact, which is the point of a hybrid. Each suite must appear in some configured
+    /// profile, so a sender cannot pick a weaker suite than the receiver accepts.
+    ///
+    /// The two suites are checked separately, not as a configured pair: in route mode the
+    /// switch chooses the key establishment suite for the next hop while the sender signature
+    /// was chosen on the previous hop, so a legitimate message can combine suites from two of
+    /// the receiver's profiles.
     ///
     /// # Errors
     ///
-    /// [`Error::Policy`] for a broken or unconfigured suite.
-    pub fn accept(&self, kem: KemSuite, sig: SigSuite) -> Result<()> {
-        if !secure(kem.primitives(), &self.broken)
-            || !secure(sig.primitives(), &self.broken)
-            || self.broken.contains(&Primitive::Aes256Gcm)
+    /// [`Error::Policy`] for a retired or unconfigured suite.
+    pub fn accept(&self, kem: KemSuite, sig: SigSuite, now: u64) -> Result<()> {
+        let broken = self.broken(now);
+        if !secure(kem.primitives(), broken)
+            || !secure(sig.primitives(), broken)
+            || broken.contains(&Primitive::Aes256Gcm)
         {
             return Err(Error::Policy("suite uses a broken primitive"));
         }
@@ -332,21 +361,16 @@ impl AlgorithmPolicy {
         Ok(())
     }
 
-    /// Checks a signature suite alone (for issuer tokens and certificates).
+    /// Checks a signature suite alone at `now` (hop, author, tokens, token issuers).
     ///
     /// # Errors
     ///
-    /// [`Error::Policy`] for a broken suite.
-    pub fn accept_sig(&self, sig: SigSuite) -> Result<()> {
-        if !secure(sig.primitives(), &self.broken) {
+    /// [`Error::Policy`] for a retired suite.
+    pub fn accept_sig(&self, sig: SigSuite, now: u64) -> Result<()> {
+        if !secure(sig.primitives(), self.broken(now)) {
             return Err(Error::Policy("signature suite uses a broken primitive"));
         }
         Ok(())
-    }
-
-    /// The primitives currently broken.
-    pub fn broken(&self) -> &BTreeSet<Primitive> {
-        &self.broken
     }
 }
 

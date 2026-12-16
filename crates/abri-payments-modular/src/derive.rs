@@ -8,7 +8,10 @@
 //! `HMAC-SHA-512(chain code, 0x00 || parent key || index)`, left half the child key, right half
 //! the child chain code, exactly as BIP-32 does for hardened children. The master node is
 //! `HMAC-SHA-512("APM-HD-SEED-v1", seed)`. The 32-byte key of a node is the ML-DSA seed
-//! (FIPS 204 key generation input), so one master seed recovers every signing key of a party.
+//! (FIPS 204 key generation input), so one master seed recovers every **ML-DSA** key of a
+//! participant. The classical half of a composite suite (ECDSA or Ed25519) is not derived from
+//! the seed: back up its PKCS#8 encoding (`SigningKey::to_secret_bytes`) and pass it to
+//! [`Node::composite_signing_key`] when restoring.
 //!
 //! HMAC-SHA-512 is an approved MAC (FIPS 198-1) and the construction is a key derivation in
 //! the SP 800-108 family. The key tree itself is the BIP-32 layout, which NIST does not
@@ -92,14 +95,40 @@ impl Node {
         &self.key
     }
 
-    /// The signing key of this node for a suite. A composite suite takes a fresh ECDSA key,
-    /// so store its secret encoding; the ML-DSA half alone is recoverable from the seed.
+    /// The ML-DSA signing key of this node. Deterministic: the same seed and path always give
+    /// the same key.
     ///
     /// # Errors
     ///
-    /// [`Error::Crypto`] when the module refuses.
+    /// [`Error::Argument`] for a composite suite, whose classical half the seed cannot
+    /// reproduce (use [`Node::composite_signing_key`]); [`Error::Crypto`] when the module refuses.
     pub fn signing_key(&self, suite: SigSuite) -> Result<SigningKey> {
+        if suite.is_composite() {
+            return Err(Error::Argument(
+                "a composite key is not reproducible from the seed alone; use composite_signing_key",
+            ));
+        }
         SigningKey::from_seed(suite, &self.key, None)
+    }
+
+    /// A composite signing key: the ML-DSA half from this node, the classical half from its
+    /// backed-up PKCS#8 encoding, or a fresh one when `classic_pkcs8` is `None` (back that one
+    /// up before certifying it).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Argument`] for an ML-DSA-only suite; [`Error::Crypto`] for a rejected key.
+    pub fn composite_signing_key(
+        &self,
+        suite: SigSuite,
+        classic_pkcs8: Option<&[u8]>,
+    ) -> Result<SigningKey> {
+        if !suite.is_composite() {
+            return Err(Error::Argument(
+                "an ML-DSA-only suite has no classical half",
+            ));
+        }
+        SigningKey::from_seed(suite, &self.key, classic_pkcs8)
     }
 }
 
@@ -130,6 +159,17 @@ mod tests {
         let c = m.path(&bip44(1, 0, 0, 1)).unwrap();
         assert_eq!(a.key(), b.key());
         assert_ne!(a.key(), c.key());
+        assert!(a.signing_key(SigSuite::MlDsa65EcdsaP384).is_err());
+        let c1 = a
+            .composite_signing_key(SigSuite::MlDsa65EcdsaP384, None)
+            .unwrap();
+        let backup = c1.to_secret_bytes();
+        let c2 = SigningKey::from_secret_bytes(&backup).unwrap();
+        assert_eq!(
+            c1.public(),
+            c2.public(),
+            "restore from the backup reproduces the key"
+        );
         let ka = a.signing_key(SigSuite::MlDsa65).unwrap();
         let kb = b.signing_key(SigSuite::MlDsa65).unwrap();
         assert_eq!(ka.public(), kb.public());
