@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>abri-payments-modular white paper</title>
+<meta name="description" content="White paper of abri-payments-modular: design principles, setting, goals, algorithms, envelope, switch modes, source of trust, algorithm agility, replay, security argument, limits and measured cost.">
+<meta name="author" content="Aarish Bhesania">
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Copyright 2026 Aarish Bhesania -->
+<!-- Generated from crates/abri-payments-modular/docs/WHITEPAPER.md by scripts/whitepaper-html.sh -->
+<style>
+:root{
+  --bg0:#050a18;--bg1:#0a1430;--ink:#f3f6fc;--body:#d3dcec;--muted:#9fb0cd;--faint:#6f82a6;
+  --glass:rgba(20,34,72,.62);--glass2:rgba(14,24,54,.78);--rim:rgba(255,255,255,.14);--rim2:rgba(255,255,255,.06);
+  --cyan:#5fd4f5;--blue:#6f9bff;--violet:#a58bff;--gold:#f2c35a;--green:#3fd08a;--red:#ff6b7a;--amber:#ffa857;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,"Helvetica Neue",Arial,sans-serif;
+  --r:18px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;background:#03060f}
+body{margin:0;font-family:var(--sans);color:var(--body);line-height:1.62;font-size:16.5px;
+  background:radial-gradient(1200px 700px at 85% -10%,rgba(95,212,245,.18),transparent 60%),
+             radial-gradient(900px 600px at -10% 20%,rgba(165,139,255,.16),transparent 60%),
+             radial-gradient(900px 700px at 60% 110%,rgba(63,208,138,.10),transparent 60%),
+             linear-gradient(180deg,var(--bg1),var(--bg0) 1200px,#03060f);background-color:#03060f;min-height:100vh}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;
+  background-image:radial-gradient(rgba(255,255,255,.07) 1px,transparent 1.2px);background-size:26px 26px;
+  mask-image:linear-gradient(180deg,rgba(0,0,0,.7),transparent 70%)}
+a{color:var(--cyan);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:1180px;margin:0 auto;padding:0 22px;position:relative}
+nav.top{position:sticky;top:0;z-index:20;backdrop-filter:blur(16px) saturate(140%);-webkit-backdrop-filter:blur(16px) saturate(140%);
+  background:rgba(5,10,24,.72);border-bottom:1px solid var(--rim2)}
+nav.top .wrap{display:flex;gap:18px;align-items:center;height:56px;overflow-x:auto;white-space:nowrap}
+nav.top b{color:var(--ink);letter-spacing:.2px;margin-right:8px}
+nav.top a{color:var(--muted);font-size:14px}nav.top a:hover{color:var(--ink);text-decoration:none}
+header.hero{padding:84px 0 40px}
+.kicker{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:700;letter-spacing:2.2px;text-transform:uppercase;color:var(--cyan);
+  padding:6px 12px;border:1px solid rgba(95,212,245,.35);border-radius:999px;background:rgba(95,212,245,.08)}
+.kicker i{width:7px;height:7px;border-radius:50%;background:var(--cyan);box-shadow:0 0 12px var(--cyan)}
+h1{font-size:clamp(34px,5.4vw,62px);line-height:1.06;color:var(--ink);margin:18px 0 14px;letter-spacing:-1px}
+h1 span{background:linear-gradient(90deg,var(--cyan),var(--blue) 45%,var(--violet));-webkit-background-clip:text;background-clip:text;color:transparent}
+.lede{font-size:clamp(17px,2vw,21px);color:var(--body);max-width:860px}
+h2{font-size:clamp(26px,3.2vw,36px);color:var(--ink);margin:0 0 6px;letter-spacing:-.4px}
+h3{color:var(--ink);font-size:19px;margin:0 0 8px}
+section{padding:46px 0}
+.sec-head{margin-bottom:22px}.sec-head p{color:var(--muted);margin:6px 0 0;max-width:860px}
+.num{font-family:var(--mono);color:var(--gold);font-size:13px;letter-spacing:2px}
+.glass{position:relative;background:linear-gradient(160deg,var(--glass),var(--glass2));border:1px solid var(--rim);border-radius:var(--r);
+  box-shadow:0 18px 50px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.16);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.glass::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:linear-gradient(135deg,rgba(255,255,255,.09),transparent 38%)}
+.pad{padding:22px 24px}
+.grid{display:grid;gap:16px}.grid>*{min-width:0}
+.g2{grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+.g3{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+.g4{grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
+.card h3{display:flex;align-items:center;gap:10px}
+.gem{width:34px;height:34px;flex:0 0 34px;border-radius:10px;display:grid;place-items:center;font-weight:800;color:#051024;font-size:15px;
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.55),0 6px 16px rgba(0,0,0,.35)}
+.c1{background:linear-gradient(160deg,#a6ecff,var(--cyan) 55%,#1680a8)}
+.c2{background:linear-gradient(160deg,#c9d8ff,var(--blue) 55%,#2e4fc0)}
+.c3{background:linear-gradient(160deg,#e0d6ff,var(--violet) 55%,#5537c6)}
+.c4{background:linear-gradient(160deg,#ffe7a8,var(--gold) 55%,#a6710d)}
+.c5{background:linear-gradient(160deg,#b4f7d6,var(--green) 55%,#0d7a4c)}
+.c6{background:linear-gradient(160deg,#ffd0a8,var(--amber) 55%,#b05a10)}
+.card p{margin:0;color:var(--body)}
+.meta{display:flex;flex-wrap:wrap;gap:10px;margin-top:26px}
+.chip{font-size:13px;color:var(--ink);padding:7px 12px;border-radius:999px;border:1px solid var(--rim);background:rgba(255,255,255,.05)}
+.chip b{color:var(--gold);font-weight:700}
+.doc-control{margin-top:28px;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:0;overflow:hidden}
+.doc-control div{padding:14px 18px;border-right:1px solid var(--rim2)}
+.doc-control div:last-child{border-right:0}
+.doc-control small{display:block;font-size:11px;letter-spacing:1.8px;text-transform:uppercase;color:var(--faint)}
+.doc-control span{color:var(--ink);font-weight:650}
+table{width:100%;border-collapse:collapse;font-size:15px}
+.tbl{overflow-x:auto}
+th{text-align:left;color:var(--ink);font-size:12.5px;letter-spacing:1.2px;text-transform:uppercase;padding:12px 14px;
+  background:rgba(111,155,255,.12);border-bottom:1px solid rgba(111,155,255,.35)}
+td{padding:11px 14px;border-bottom:1px solid var(--rim2);vertical-align:top}
+tr:nth-child(even) td{background:rgba(255,255,255,.022)}
+td code,p code,li code{overflow-wrap:anywhere;font-family:var(--mono);font-size:.88em;color:#bfe9ff;background:rgba(95,212,245,.08);padding:1px 6px;border-radius:6px;border:1px solid rgba(95,212,245,.16)}
+.yes{color:var(--green);font-weight:700}.no{color:var(--amber);font-weight:700}
+ol.steps{counter-reset:s;list-style:none;padding:0;margin:0;display:grid;gap:12px}
+ol.steps li{counter-increment:s;position:relative;padding:16px 18px 16px 64px}
+ol.steps li::before{content:counter(s);position:absolute;left:16px;top:15px;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;
+  font-weight:800;color:#051024;background:radial-gradient(circle at 35% 30%,#fff,var(--gold) 40%,#9a6408);box-shadow:0 4px 14px rgba(242,195,90,.35)}
+ol.steps b{color:var(--ink)}
+ul.clean{margin:0;padding-left:20px}ul.clean li{margin:6px 0}
+.callout{border-left:4px solid var(--gold);padding:16px 20px}
+.callout.green{border-left-color:var(--green)}.callout.red{border-left-color:var(--red)}.callout.cyan{border-left-color:var(--cyan)}
+.callout b{color:var(--ink)}
+pre{margin:0;font-family:var(--mono);font-size:13.5px;line-height:1.6;color:#d4d4d4;background:#0b1226;border:1px solid rgba(111,155,255,.25);
+  border-radius:14px;padding:18px 20px;overflow-x:auto}
+pre .k{color:#569cd6}.c{color:#6a9955}pre .s{color:#ce9178}pre .f{color:#dcdcaa}pre .t{color:#4ec9b0}
+.codebar{display:flex;gap:7px;align-items:center;padding:10px 14px;background:#141d3a;border:1px solid rgba(111,155,255,.25);border-bottom:0;border-radius:14px 14px 0 0;color:var(--muted);font-size:12.5px}
+.codebar i{width:11px;height:11px;border-radius:50%}
+.codebar+pre{border-radius:0 0 14px 14px}
+.diagram{padding:18px}.diagram svg{width:100%;height:auto;display:block}
+.bars{display:grid;gap:10px}
+.bar{display:grid;grid-template-columns:190px 1fr 64px;gap:12px;align-items:center;font-size:14px}
+.bar .track{height:14px;border-radius:8px;background:rgba(255,255,255,.06);overflow:hidden}
+.bar .fill{height:100%;border-radius:8px;background:linear-gradient(90deg,var(--cyan),var(--blue))}
+.bar .v{font-family:var(--mono);color:var(--ink);text-align:right}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--muted);margin-top:10px}
+.legend span::before{content:"";display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px;background:var(--c)}
+footer{padding:50px 0 70px;color:var(--faint);font-size:14px;border-top:1px solid var(--rim2);margin-top:30px}
+@media (max-width:640px){.bar{grid-template-columns:120px 1fr 52px}ol.steps li{padding-left:58px}}
+</style>
+<style>
+.paper{max-width:900px;margin:0 auto;padding:30px 0 60px}
+.paper h2{margin-top:44px;padding-top:10px;border-top:1px solid var(--rim2)}
+.paper h3{margin-top:26px}
+.paper p,.paper li{color:var(--body)}
+.paper table{margin:14px 0;border:1px solid var(--rim);border-radius:14px;display:block;overflow-x:auto}
+.paper pre{margin:14px 0}
+.paper code{font-family:var(--mono);font-size:.88em;color:#bfe9ff;background:rgba(95,212,245,.08);padding:1px 6px;border-radius:6px}
+.paper pre code{background:none;padding:0;color:#d4d4d4}
+.paper strong{color:var(--ink)}
+.paper h1{font-size:clamp(30px,4.4vw,48px)}
+</style>
+</head>
+<body>
+<nav class="top"><div class="wrap">
+  <b>abri-payments-modular</b>
+  <a href="index.html">Explainer</a><a href="whitepaper.html">White paper</a>
+  <a href="https://github.com/bhesaniaaarish/abri-payments-modular">Repository</a>
+</div></nav>
+<div class="wrap"><article class="paper">
+<span class="kicker"><i></i>White paper · version 0.1.0 · 16 December 2026</span>
+<div class="glass doc-control">
+  <div><small>Author</small><span>Aarish Bhesania</span></div>
+  <div><small>Licence</small><span>Apache-2.0</span></div>
+  <div><small>Status</small><span>Reference implementation, not audited</span></div>
+</div>
+<div class="glass pad callout cyan" style="margin-top:18px"><b>Illustrated companion.</b> The <a href="index.html">explainer page</a> shows the same design with diagrams: the message path, the envelope layout, the break-day timeline and the measured cost per profile.</div>
+<h1
+id="abri-payments-modular-post-quantum-payment-messaging-with-a-central-switch">abri-payments-modular:
+post-quantum payment messaging with a central switch</h1>
+<h2 id="abstract">Abstract</h2>
+<p>Payment messages between parties travel through a central switch and
+often carry tokens from third parties: vouchers, entitlements, consents,
+limits. Each message needs confidentiality against everyone but its
+endpoints, an author that cannot be forged or denied, and tokens whose
+issuer can be proven. A record captured today must stay confidential
+after large quantum computers exist, and a scheme must be able to retire
+an algorithm overnight when it breaks.
+<code>abri-payments-modular</code> meets these needs with one envelope
+format, three signatures, one source of trust and a signed algorithm
+policy. Every primitive comes from the FIPS 140-3 validated AWS-LC
+module.</p>
+<h2 id="1-setting">1. Setting</h2>
+<p>Five kinds of participant take part.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Participant</th>
+<th>Role</th>
+<th>Holds</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Trust root</td>
+<td>Scheme operator, offline</td>
+<td>Root signing key</td>
+</tr>
+<tr class="even">
+<td>Token issuer</td>
+<td>Third party that signs tokens</td>
+<td>Certified key, master seed for token keys</td>
+</tr>
+<tr class="odd">
+<td>SDK</td>
+<td>Component inside the sending party</td>
+<td>Signing keys</td>
+</tr>
+<tr class="even">
+<td>Central switch</td>
+<td>Routes and translates between parties</td>
+<td>Signing and key establishment keys</td>
+</tr>
+<tr class="odd">
+<td>Party (party A, party B)</td>
+<td>Endpoint that sends through its SDK and receives from the
+switch</td>
+<td>Signing and key establishment keys</td>
+</tr>
+</tbody>
+</table>
+<p>A message goes from the SDK at party A, through the switch, to party
+B. Party A never sends to party B directly, and party B accepts a
+message only if a switch handled it.</p>
+<h2 id="2-design-principles">2. Design principles</h2>
+<ol type="1">
+<li><strong>No single algorithm decides security.</strong> Hybrid suites
+pair a post-quantum algorithm with an elliptic-curve one.
+Confidentiality holds while either key establishment holds;
+unforgeability holds while either signature holds.</li>
+<li><strong>Approved cryptography from a validated module.</strong>
+Every primitive is called from AWS-LC in FIPS mode. The crate adds only
+combiners and a key tree built from approved hashes, HMAC and HKDF.
+X25519 is the one non-approved algorithm and appears only inside a
+hybrid.</li>
+<li><strong>One source of trust, separated by role.</strong> One offline
+root key. A certificate names a role (token issuer, SDK, switch, party),
+and every check asks for a specific role, so a key certified for one job
+cannot act in another.</li>
+<li><strong>Authorship survives every hop.</strong> The author signature
+sits inside the encryption and binds the destination. Routing and
+translation never touch it, so party B verifies party A end to end and
+nobody can redirect a message.</li>
+<li><strong>Least knowledge at the switch.</strong> Route mode gives the
+switch the data key but not the payment. Inspection and translation are
+explicit modes, chosen per deployment, never a side effect.</li>
+<li><strong>Agility by signed statement, never by rumour.</strong>
+Algorithms are retired only by a notice signed by the root, sequenced
+and cumulative. A notice cannot restore a broken algorithm, roll back,
+or retire the root's own suite.</li>
+<li><strong>Fail closed.</strong> When no configured profile is intact,
+a participant stops and reports it. It never falls back to an algorithm
+it has just declared broken, and every refusal is a distinct error
+class.</li>
+<li><strong>Every byte bound to its purpose.</strong> Every signature,
+key derivation and digest carries a versioned context label. A signature
+made for one purpose cannot verify for another; a wrap cannot move to
+another envelope or recipient.</li>
+<li><strong>Strict parsing.</strong> Decoders refuse truncation,
+oversized fields, unknown codes and trailing bytes; headers must
+re-encode byte for byte. Errors are fixed strings that never echo secret
+or attacker bytes.</li>
+<li><strong>Once only, durably.</strong> A message is accepted once per
+hop until it expires. The file journal is chained under HMAC and synced
+to disk before acceptance, so a crash cannot forget what was
+accepted.</li>
+<li><strong>Secrets wiped, unsafe code forbidden.</strong> Data keys,
+key encryption keys, shared secrets and seeds are wiped on drop.
+Long-term keys stay inside AWS-LC objects. <code>unsafe_code</code> is
+forbidden in the crate.</li>
+<li><strong>Generic by design.</strong> The payload is opaque bytes and
+tokens are opaque claims. Any message kind, scheme or rail can ride on
+it without the crate knowing its format.</li>
+</ol>
+<h2 id="3-goals">3. Goals</h2>
+<ol type="1">
+<li><strong>Confidentiality.</strong> Only the switch and the
+destination party can read a message, under a key establishment that
+resists a quantum adversary.</li>
+<li><strong>Authorship.</strong> Party B can prove that the SDK of party
+A authored the exact message, for this destination, in this window, even
+after translation by the switch.</li>
+<li><strong>Token provenance.</strong> Every issuer token verifies
+through a chain to the trust root.</li>
+<li><strong>Routing integrity.</strong> No party, the switch included,
+can redirect a message to another party or change its content without
+detection.</li>
+<li><strong>Once only.</strong> A message is accepted once at each hop
+until it expires.</li>
+<li><strong>Agility.</strong> The scheme names a primary algorithm
+profile and fallbacks; a root notice moves every party to a fallback
+without new software.</li>
+<li><strong>Validated primitives.</strong> Every approved algorithm
+comes from a validated module; anything else is named and isolated.</li>
+</ol>
+<h2 id="4-algorithms">4. Algorithms</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Function</th>
+<th>Algorithms</th>
+<th>Source</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Key establishment</td>
+<td>ML-KEM-512, 768, 1024 (FIPS 203); ECDH P-256, P-384, P-521 (SP
+800-56A); X25519</td>
+<td>AWS-LC</td>
+</tr>
+<tr class="even">
+<td>Signatures</td>
+<td>ML-DSA-44, 65, 87 (FIPS 204); ECDSA P-256, P-384, P-521 and Ed25519
+(FIPS 186-5)</td>
+<td>AWS-LC</td>
+</tr>
+<tr class="odd">
+<td>Encryption</td>
+<td>AES-256-GCM (SP 800-38D)</td>
+<td>AWS-LC</td>
+</tr>
+<tr class="even">
+<td>Hashing and derivation</td>
+<td>SHA-384, SHA3-256, HMAC-SHA-384, HMAC-SHA-512, HKDF-SHA-384</td>
+<td>AWS-LC</td>
+</tr>
+</tbody>
+</table>
+<p>Seven key establishment suites and ten signature suites combine into
+profiles. Eight are named:</p>
+<table>
+<thead>
+<tr class="header">
+<th>Profile</th>
+<th>Key establishment</th>
+<th>Signatures</th>
+<th>All NIST-approved</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>HYBRID</code> (default primary)</td>
+<td>ML-KEM-768 + X25519, X-Wing style</td>
+<td>ML-DSA-65 + ECDSA P-384</td>
+<td>No (X25519)</td>
+</tr>
+<tr class="even">
+<td><code>HYBRID_ED25519</code></td>
+<td>ML-KEM-768 + X25519, X-Wing style</td>
+<td>ML-DSA-65 + Ed25519</td>
+<td>No (X25519)</td>
+</tr>
+<tr class="odd">
+<td><code>NIST_HYBRID</code></td>
+<td>ML-KEM-1024 + ECDH P-384</td>
+<td>ML-DSA-87 + ECDSA P-384</td>
+<td>Yes</td>
+</tr>
+<tr class="even">
+<td><code>NIST_HYBRID_P256</code></td>
+<td>ML-KEM-768 + ECDH P-256</td>
+<td>ML-DSA-65 + ECDSA P-256</td>
+<td>Yes</td>
+</tr>
+<tr class="odd">
+<td><code>NIST_HYBRID_P521</code></td>
+<td>ML-KEM-1024 + ECDH P-521</td>
+<td>ML-DSA-87 + ECDSA P-521</td>
+<td>Yes</td>
+</tr>
+<tr class="even">
+<td><code>PURE_PQ</code></td>
+<td>ML-KEM-1024</td>
+<td>ML-DSA-87</td>
+<td>Yes</td>
+</tr>
+<tr class="odd">
+<td><code>PURE_PQ_768</code></td>
+<td>ML-KEM-768</td>
+<td>ML-DSA-65</td>
+<td>Yes</td>
+</tr>
+<tr class="even">
+<td><code>PURE_PQ_512</code></td>
+<td>ML-KEM-512</td>
+<td>ML-DSA-44</td>
+<td>Yes</td>
+</tr>
+</tbody>
+</table>
+<p>Any other pairing of the 7 key establishment suites and 10 signature
+suites can be used as a custom <code>Profile { kem, sig }</code>; every
+one of the 70 pairs is tested end to end.</p>
+<p>A hybrid key establishment stays confidential while either component
+holds; a composite signature stays unforgeable while either component
+holds. A pure suite rests on its single post-quantum component.</p>
+<p>The X25519 hybrid follows the X-Wing construction: SHA3-256 over the
+ML-KEM shared secret, the X25519 shared secret, the X25519 ephemeral key
+and the recipient's X25519 key. It uses its own label, so it does not
+interoperate with the IETF X-Wing draft. The ECDH hybrids (P-256, P-384,
+P-521) concatenate both secrets as the input of HKDF-SHA-384 (SP 800-56C
+two-step), with both ciphertexts and the static key in the context.</p>
+<h2 id="5-the-envelope">5. The envelope</h2>
+<pre class="text"><code>header   version, msg_id, created_at, expires_at, kind, author, destination,
+         sender, sender key fingerprint, prior digest (optional)
+body     dek_commit || nonce || AES-256-GCM(dek, inner, aad = header)
+inner    author key fingerprint || message || author signature
+wrap     recipient, KEM suite, recipient key fingerprint, KEM ciphertext,
+         nonce || AES-256-GCM(kek, dek, aad = content digest || recipient)
+hop      signer, signer key fingerprint, signature over (content digest, wrap)</code></pre>
+<p><strong>Author signature</strong> (inside the ciphertext). Covers the
+message identifier, window, kind, author, author key, destination and
+message. It never changes after the SDK makes it, so party B verifies
+party A end to end in every mode. It lives inside the encryption, so
+observers cannot use it to link messages to an author.</p>
+<p><strong>Sender signature.</strong> Covers SHA-384 of the header and
+the body ciphertext, the content digest. In route mode it remains the
+SDK's; in translate mode it is the switch's, and the header names the
+inbound digest as <code>prior</code>.</p>
+<p><strong>Hop signature.</strong> Covers the content digest and the
+wrap. The party that wraps the data key signs the choice of recipient,
+so a recipient knows which certified switch sent it the message.</p>
+<p><strong>Key commitment.</strong> AES-GCM does not commit to its key.
+A party that knows the data key could look for a second key that opens
+the same ciphertext to a different plaintext, then wrap that key to the
+next hop. The body starts with SHA-384 of the data key under a label,
+inside the sender-signed content, and every receiver checks it before
+decrypting.</p>
+<p><strong>Data key wrap.</strong> The key encryption key is
+HKDF-SHA-384 of the KEM shared secret, with the content digest, the
+recipient identifier and a digest of the KEM ciphertext in the context.
+A wrap cannot be moved to another envelope or another recipient.</p>
+<h2 id="6-switch-modes">6. Switch modes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mode</th>
+<th>Switch reads the body</th>
+<th>Switch checks tokens</th>
+<th>Body changes</th>
+<th>Sender signature</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Route</td>
+<td>No</td>
+<td>No</td>
+<td>No</td>
+<td>SDK's</td>
+</tr>
+<tr class="even">
+<td>Inspect and route</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>No</td>
+<td>SDK's</td>
+</tr>
+<tr class="odd">
+<td>Translate</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>New data key, new ciphertext</td>
+<td>Switch's, with <code>prior</code></td>
+</tr>
+</tbody>
+</table>
+<p>Route is the cheapest: one decapsulation and one encapsulation.
+Translate lets the switch move a message between profiles (for example
+from a hybrid party to a pure post-quantum party) and give party B a
+sender it already trusts. In every mode the switch verifies the SDK's
+sender and hop signatures before it touches the data key, and party B
+verifies the author signature.</p>
+<h2 id="7-source-of-trust">7. Source of trust</h2>
+<p>One root key, kept offline, signs certificates that bind an
+identifier and a role (issuer, SDK, switch, party) to keys and a window.
+Parties pin the root key out of band. A revocation list signed by the
+root withdraws serials; a newer sequence number replaces an older list
+and an older list is refused. Issuers do not sign tokens with their
+certified key: they delegate short-lived token keys derived from one
+seed along BIP-44 style paths, so a token key compromise is bounded by
+its delegation window, and revoking the issuer certificate cuts every
+token at once. See <a
+href="https://github.com/bhesaniaaarish/abri-payments-modular/blob/main/crates/abri-payments-modular/docs/TRUST-MODEL.md">TRUST-MODEL.md</a>.</p>
+<h2 id="8-algorithm-agility">8. Algorithm agility</h2>
+<p>Each party lists profiles in order of preference. The trust root
+publishes a break notice: a sequence number, an effective time and the
+set of broken primitives, signed by the root. On a notice, a party:</p>
+<ol type="1">
+<li>verifies the signature against the pinned root;</li>
+<li>refuses it if its sequence is not newer, or if it drops a primitive
+an earlier notice named;</li>
+<li>refuses it if it breaks the root suite itself (the root must rotate
+first);</li>
+<li>switches its sealing profile to the first profile with no broken
+primitive, or failing that the first whose suites each keep one intact
+component.</li>
+</ol>
+<p>Inbound messages are accepted while each of their suites keeps one
+intact component, since that is the guarantee a hybrid gives. Senders
+and recipients choose a profile jointly: the sender picks the first
+profile for which it holds a signing credential and the next hop holds a
+key establishment certificate. A sender cannot force a weaker suite on a
+receiver, because a receiver refuses suites outside its own configured
+profiles for the sender and hop signatures and for key
+establishment.</p>
+<p>The root key itself should use a composite suite (ML-DSA-87 with
+ECDSA P-384), so a single algorithm break cannot be used to forge a
+notice.</p>
+<h2 id="9-replay">9. Replay</h2>
+<p>Each hop records SHA-384 of (author, message identifier) until the
+message expires. The file store is an append-only journal; each entry is
+chained under HMAC-SHA-384 with a key only the party holds, and an entry
+is synced to disk before the message is accepted. A journal that was
+edited, truncated mid-entry or written with another key is refused at
+load. A journal rolled back to an older, internally consistent copy is
+detected by comparing the head tag with one kept elsewhere. One process
+owns a journal at a time.</p>
+<h2 id="10-security-argument-in-outline">10. Security argument, in
+outline</h2>
+<ul>
+<li><strong>Confidentiality</strong> reduces to the IND-CCA security of
+the key establishment suite (for a hybrid, of either component through
+the combiner), HKDF as a PRF, and AES-256-GCM.</li>
+<li><strong>Author unforgeability</strong> reduces to the EUF-CMA
+security of the author's signature suite (for a composite, of either
+component). The author signature binds the destination, so redirection
+is a forgery.</li>
+<li><strong>Content integrity</strong> follows from AES-GCM
+authentication with the header as associated data, together with the key
+commitment, which prevents a key holder from substituting a second
+key.</li>
+<li><strong>Wrap binding</strong> follows from the hop signature and
+from the content digest and recipient in the KEK derivation and the
+wrap's associated data.</li>
+<li><strong>Token provenance</strong> reduces to the signatures on the
+certificate, the delegation and the token.</li>
+</ul>
+<h2 id="11-limits">11. Limits</h2>
+<ul>
+<li>A switch in any mode learns the data key, and in inspect and
+translate modes the content. The design trusts the switch with
+confidentiality; it does not trust it with authorship or
+destination.</li>
+<li>Route mode does not let the switch check tokens; party B checks them
+at open.</li>
+<li>One recipient per wrap. Multicast is several envelopes.</li>
+<li>Tokens are checked against the clock of each party that checks them,
+so a token must stay valid until the message reaches party B.</li>
+<li>The time source is the caller's. A party with a wrong clock refuses
+valid messages or accepts expired ones within its skew.</li>
+<li>The sandbox generates keys in memory. Production keys belong in
+hardware or a key store with export controls; the crate takes keys as
+values.</li>
+<li>This is version 0.1.0 and has not had an external audit.</li>
+</ul>
+<h2 id="12-measured-cost">12. Measured cost</h2>
+<p>See <a
+href="https://github.com/bhesaniaaarish/abri-payments-modular/blob/main/crates/abri-payments-modular/docs/BENCHMARKS.md">BENCHMARKS.md</a>.
+On one core of a shared cloud machine, each step of the flow (seal,
+route, translate, open) takes between about 0.4 and 3.5 milliseconds per
+message depending on the profile, so one core handles several hundred to
+a few thousand messages a second per step. Post-quantum signatures
+dominate both time and size: an envelope without tokens is 9 to 17
+kilobytes (three post-quantum signatures), and each issuer token adds
+about 10 kilobytes (its delegation, key and two signatures).</p>
+
+</article></div>
+<footer><div class="wrap">abri-payments-modular 0.1.0 · a fork of Abri by Aarish Bhesania · Apache-2.0</div></footer>
+</body>
+</html>

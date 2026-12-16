@@ -4,6 +4,8 @@
 **Author:** Aarish Bhesania
 **Licence:** Apache-2.0
 
+An illustrated companion with diagrams of the message path, the envelope, break day and the measured cost is in [`docs/payments/index.html`](../../../docs/payments/index.html); this white paper is also published as [`docs/payments/whitepaper.html`](../../../docs/payments/whitepaper.html).
+
 ## Abstract
 
 Payment messages between parties travel through a central switch and often carry tokens from third parties: vouchers, entitlements, consents, limits. Each message needs confidentiality against everyone but its endpoints, an author that cannot be forged or denied, and tokens whose issuer can be proven. A record captured today must stay confidential after large quantum computers exist, and a scheme must be able to retire an algorithm overnight when it breaks. `abri-payments-modular` meets these needs with one envelope format, three signatures, one source of trust and a signed algorithm policy. Every primitive comes from the FIPS 140-3 validated AWS-LC module.
