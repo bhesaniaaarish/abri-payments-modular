@@ -144,7 +144,7 @@ mod tests {
 
     #[test]
     fn identifiers() {
-        assert!(check_id(b"bank-a").is_ok());
+        assert!(check_id(b"party-a").is_ok());
         assert!(check_id(b"").is_err());
         assert!(check_id(b"has space").is_err());
         assert!(check_id(&[b'a'; 65]).is_err());

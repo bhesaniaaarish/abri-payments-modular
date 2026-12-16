@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Aarish Bhesania
 
-//! Bank A pays bank B through the central switch, with a token from a third-party issuer.
+//! Party A pays party B through the central switch, with a token from a third-party issuer.
 //! Run with `cargo run --offline --example quickstart`.
 
 use abri_payments_modular::envelope::{Envelope, Message};
 use abri_payments_modular::party::SwitchMode;
 use abri_payments_modular::runtime::{Mode, Runtime};
-use abri_payments_modular::sandbox::{Layout, Network, BANK_B, T0};
+use abri_payments_modular::sandbox::{Layout, Network, PARTY_B, T0};
 use abri_payments_modular::Result;
 
 fn main() -> Result<()> {
@@ -20,7 +20,7 @@ fn main() -> Result<()> {
     let rt = Runtime::new(mode)?;
     println!("AWS-LC {} FIPS mode: {}", rt.version(), rt.fips());
 
-    // 2. A sandbox network: trust root, issuer, SDK at bank A, switch, bank B.
+    // 2. A sandbox network: trust root, issuer, SDK at party A, switch, party B.
     let mut net = Network::new(&Layout::default())?;
     let now = T0 + 1000;
 
@@ -30,11 +30,11 @@ fn main() -> Result<()> {
         tokens: vec![token],
         payload: b"pay 500 from acct-1 to acct-2".to_vec(),
     };
-    let env = net.bank_a.seal(BANK_B, 1, &msg, now, 600)?;
+    let env = net.party_a.seal(PARTY_B, 1, &msg, now, 600)?;
     let wire = env.to_bytes();
-    println!("bank A sealed {} bytes for the switch", wire.len());
+    println!("party A sealed {} bytes for the switch", wire.len());
 
-    // 4. The switch translates: decrypts, checks the author and the token, re-seals to bank B.
+    // 4. The switch translates: decrypts, checks the author and the token, re-seals to party B.
     let inbound = Envelope::from_bytes(&wire)?;
     let out = net
         .switch
@@ -45,10 +45,10 @@ fn main() -> Result<()> {
         out.envelope.to_bytes().len()
     );
 
-    // 5. Bank B opens it and sees bank A as author and the switch as sender.
-    let opened = net.bank_b.open(&out.envelope, now + 2)?;
+    // 5. Party B opens it and sees party A as author and the switch as sender.
+    let opened = net.party_b.open(&out.envelope, now + 2)?;
     println!(
-        "bank B opened: author {}, sender {}, payload {:?}",
+        "party B opened: author {}, sender {}, payload {:?}",
         opened.header.author,
         opened.header.sender,
         String::from_utf8_lossy(&opened.message.payload)

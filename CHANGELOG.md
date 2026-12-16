@@ -1,5 +1,11 @@
 # Changelog
 
+## abri-payments-modular 0.1.0 (16 December 2026)
+
+First release of the fork. See [crates/abri-payments-modular/CHANGELOG.md](crates/abri-payments-modular/CHANGELOG.md). The Abri workspace below is upstream Abri 0.2.0 with one CI fix (fuzz dependencies are vendored on the runner).
+
+# Abri changelog
+
 ## 0.2.0 (16 December 2026)
 
 Hardening release from the second external audit. **Breaking:** records and streams sealed by 0.1.x do not open under 0.2.0 (the weave transcript changed, FIX-M7). Open and re-seal stored data with 0.1.3 before upgrading, and upgrade receivers before senders.
@@ -16,7 +22,7 @@ Relays and re-wraps
 - A re-wrap cannot plan below the inbound profile or drop an inbound strand (FIX-M17).
 - `abri::ops::reencrypt` takes the record's intent, refuses single-use intents, and for a signed record requires the declared hop (`relay_hop_aad`) and refuses a changed intent, lowered layers or the original signer as sender (FIX-H4, FIX-H5).
 - `migrate_rewrap` no longer unmasks; `migrate_rewrap_remask` and the CLI `--remask` do (FIX-M16).
-- Not changed by design: the content signature does not cover the recipient set, so a switch can carry a signed record from one bank to another by re-wrap. Binding the set needs a relay re-attestation format and is left for a later release.
+- Not changed by design: the content signature does not cover the recipient set, so a switch can carry a signed record from one party to another by re-wrap. Binding the set needs a relay re-attestation format and is left for a later release.
 
 Streams and records
 - Seals that need the three-layer cascade (Maximum profile, `payment-otp`) are refused on the streaming path; use byte records for them. A two-layer stream of such an intent is refused on open. `Opened::layers` reports the cascade depth (FIX-H2, FIX-L11).

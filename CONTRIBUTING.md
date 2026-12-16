@@ -16,6 +16,13 @@ Contributions are welcome under the Apache License 2.0.
 - Every source file begins with `// SPDX-License-Identifier: Apache-2.0` and `// Copyright 2026 Aarish Bhesania`.
 - Dependencies must be vendored and pinned. Before submitting, run the checks of [BUILD.md](BUILD.md): `cargo clippy --offline --locked --workspace --all-targets --all-features -- -D warnings`, the tests, and `python3 scripts/check_policy.py`.
 
+## abri-payments-modular
+
+- Every cryptographic operation goes through `aws-lc-rs` with the FIPS module. Do not add another cryptographic crate.
+- Labels start with `APM-` and end with a version.
+- The crate has its own lock file and vendor directory: run `./scripts/vendor.sh`, then `cargo fmt --check`, `cargo test --offline --locked`, `cargo clippy --offline --locked --all-targets -- -D warnings` and `RUSTDOCFLAGS="-D warnings" cargo doc --offline --locked --no-deps` in `crates/abri-payments-modular`.
+- Use only the generic roles issuer, SDK, central switch and party in code and documents.
+
 ## Commit conventions
 
 - Use short imperative subject lines of at most 72 characters, prefixed by the crate, for example `abri-envelope: reject truncated final chunk`.

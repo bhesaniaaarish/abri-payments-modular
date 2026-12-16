@@ -1,4 +1,24 @@
-# Building abri
+# Building
+
+This repository builds two things: the payment crate `abri-payments-modular` (next section) and the upstream Abri workspace (the rest of this page).
+
+## abri-payments-modular
+
+Needs Rust 1.91 or later, CMake, Go, Perl, Clang and a C compiler, for the AWS-LC FIPS module.
+
+```sh
+cd crates/abri-payments-modular
+./scripts/vendor.sh                       # fills vendor/ from crates.io, pinned by Cargo.lock
+cargo test --offline --locked
+cargo clippy --offline --locked --all-targets -- -D warnings
+RUSTDOCFLAGS="-D warnings" cargo doc --offline --locked --no-deps
+cargo run --offline --example quickstart
+cargo bench --offline --bench throughput
+```
+
+The crate sits outside the Abri workspace (it is listed under `exclude`). Its `.cargo/config.toml` points the source replacement at its own `vendor/`, which is not committed because the AWS-LC FIPS sources are about 130 MB. The first build compiles the FIPS module and takes a few minutes. For development on a platform where the FIPS module does not build, use `--no-default-features --features non-fips`; `Runtime::new(Mode::RequireFips)` then refuses to start.
+
+# Building the Abri workspace
 
 ## Prerequisites
 

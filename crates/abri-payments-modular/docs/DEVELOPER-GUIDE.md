@@ -23,11 +23,11 @@ cargo test --offline         # unit tests and the end-to-end flows
 cargo run --offline --example quickstart
 ```
 
-Check: the quick start prints `FIPS mode: true` and `bank B opened: author bank-a, sender switch`.
+Check: the quick start prints `FIPS mode: true` and `party B opened: author party-a, sender switch`.
 
 ## 3. Learn the shape with the sandbox
 
-`sandbox::Network::new(&Layout::default())` builds a root, an issuer, an SDK at `bank-a`, a `switch` and `bank-b`, all in memory. Read `tests/flows.rs` next: every flow in [USE-CASES.md](USE-CASES.md) is one test there.
+`sandbox::Network::new(&Layout::default())` builds a root, an issuer, an SDK at `party-a`, a `switch` and `party-b`, all in memory. Read `tests/flows.rs` next: every flow in [USE-CASES.md](USE-CASES.md) is one test there.
 
 ## 4. Check the module at start-up
 
@@ -41,8 +41,14 @@ log::info!("AWS-LC {} FIPS {}", rt.version(), rt.fips());
 | If you need | Primary | Fallbacks |
 |---|---|---|
 | Strongest hedge against a break in either family | `Profile::HYBRID` | `NIST_HYBRID`, `PURE_PQ` |
-| Every component NIST-approved | `Profile::NIST_HYBRID` | `PURE_PQ` |
+| Every component NIST-approved, hybrid | `Profile::NIST_HYBRID` | `NIST_HYBRID_P521`, `PURE_PQ` |
+| Every component NIST-approved, smaller and faster | `Profile::NIST_HYBRID_P256` | `PURE_PQ_768` |
+| Highest security category | `Profile::NIST_HYBRID_P521` | `PURE_PQ` |
 | Smallest set of algorithms, all approved | `Profile::PURE_PQ` | `NIST_HYBRID` |
+| Smallest messages (category 1) | `Profile::PURE_PQ_512` | `PURE_PQ_768` |
+| Ed25519 instead of ECDSA | `Profile::HYBRID_ED25519` | `NIST_HYBRID` |
+
+For an approved-only deployment, list only profiles for which `Profile::nist_approved()` is true. Any pairing can be built as `Profile { kem, sig }`.
 
 A party must hold a certified credential for every profile in its list, or that profile is skipped. Keep at least one fallback that shares no asymmetric primitive with the primary.
 
@@ -55,7 +61,7 @@ let policy = AlgorithmPolicy::new(Profile::NIST_HYBRID, &[Profile::PURE_PQ])?;
 1. The party generates its keys locally, per profile:
    ```rust,ignore
    let sig = SigningKey::generate(profile.sig)?;           // or derive::Node::...signing_key
-   let kem = KemSecretKey::generate(profile.kem)?;          // switch and bank only
+   let kem = KemSecretKey::generate(profile.kem)?;          // switch and party only
    ```
 2. It sends the public halves (`sig.public().to_bytes()`, `kem.public().to_bytes()`) to the operator.
 3. The operator certifies them with `TrustRoot::certify(CertificateRequest { .. })` and returns `cert.to_bytes()`.
@@ -68,12 +74,12 @@ Check: `TrustStore::add_certificate` accepts the certificate at every peer.
 
 Every party builds a `TrustStore` from the pinned root key and adds the certificates of the parties it talks to (or the whole directory). Apply each new revocation list with `apply_revocation` and each break notice with `policy.apply`. Persist the last applied sequence numbers so a restart cannot accept an older list.
 
-## 8. Integrate the SDK at a sending bank
+## 8. Integrate the SDK at a sending party
 
 ```rust,ignore
-let party = Party::new("bank-a", Role::Sdk, creds, trust, policy, Box::new(MemoryReplay::new(1 << 20)))?;
+let party = Party::new("party-a", Role::Sdk, creds, trust, policy, Box::new(MemoryReplay::new(1 << 20)))?;
 let sdk = Sdk::new(party, "switch")?;
-let env = sdk.seal("bank-b", KIND_PAYMENT, &Message { tokens, payload }, now, 600)?;
+let env = sdk.seal("party-b", KIND_PAYMENT, &Message { tokens, payload }, now, 600)?;
 send(env.to_bytes());
 ```
 
@@ -91,11 +97,11 @@ deliver(&out.destination, out.envelope.to_bytes());
 
 Keep the MAC key of the journal in a key store. The journal takes a `<path>.lock` file while open; after a crash, confirm that no process owns the journal, then delete the lock file. Record `FileReplay::head()` in monitoring after each batch, and compare it at start-up.
 
-## 10. Integrate a receiving bank
+## 10. Integrate a receiving party
 
 ```rust,ignore
-let mut bank = Bank::new(Party::new("bank-b", Role::Bank, creds, trust, policy, replay)?)?;
-let opened = bank.open(&Envelope::from_bytes(&inbound)?, now)?;
+let mut party = Party::new(Party::new("party-b", Role::Party, creds, trust, policy, replay)?)?;
+let opened = party.open(&Envelope::from_bytes(&inbound)?, now)?;
 act_on(opened.header.kind, &opened.message.payload);
 ```
 

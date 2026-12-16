@@ -1,7 +1,11 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Copyright 2026 Aarish Bhesania -->
 
-# Verifying an Abri release
+# Verifying a release
+
+`abri-payments-modular` has no tagged release yet; build it from source as described in [BUILD.md](BUILD.md). The steps below verify releases of the upstream Abri workspace.
+
+## Verifying an Abri release
 
 Abri 0.1.0 was released on 14 December 2026 by Aarish Bhesania.
 All CI checks passed on the release commit.

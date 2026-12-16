@@ -4,10 +4,10 @@
 
 First release, by Aarish Bhesania.
 
-- SDK, central switch (route, inspect and route, translate) and bank roles.
+- SDK, central switch (route, inspect and route, translate) and party roles.
 - Third-party issuers with BIP-44 style derived token keys, delegations and tokens.
 - One trust root: role certificates, sequenced revocation lists, break notices.
-- Profiles: ML-KEM-768 + X25519 with ML-DSA-65 + ECDSA P-384; ML-KEM-1024 + ECDH P-384 with ML-DSA-87 + ECDSA P-384; ML-KEM-1024 with ML-DSA-87. Automatic fallback on a signed break notice.
+- Seven key establishment suites (ML-KEM-512, 768, 1024; ML-KEM with ECDH P-256, P-384, P-521; ML-KEM-768 with X25519) and ten signature suites (ML-DSA-44, 65, 87; composites with ECDSA P-256, P-384, P-521 and Ed25519), eight named profiles, automatic fallback on a signed break notice.
 - Envelope with author, sender and hop signatures and a data key commitment.
 - Replay protection in memory or in an HMAC-chained journal.
 - AWS-LC FIPS module by default; start-up refusal outside FIPS mode.

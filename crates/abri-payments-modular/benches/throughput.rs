@@ -10,7 +10,7 @@ use abri_payments_modular::agility::Profile;
 use abri_payments_modular::envelope::Message;
 use abri_payments_modular::party::SwitchMode;
 use abri_payments_modular::runtime::{Mode, Runtime};
-use abri_payments_modular::sandbox::{Layout, Network, BANK_B, T0};
+use abri_payments_modular::sandbox::{Layout, Network, PARTY_B, T0};
 use abri_payments_modular::suite::{KemSecretKey, SigningKey};
 
 const N: usize = 200;
@@ -43,13 +43,13 @@ fn main() {
         rt.version(),
         rt.fips()
     );
-    println!("| Profile | KEM keygen | Sig keygen | SDK seal | Switch route | Switch translate | Bank open | Envelope bytes | Without token |");
+    println!("| Profile | KEM keygen | Sig keygen | SDK seal | Switch route | Switch translate | Party B open | Envelope bytes | Without token |");
     println!("|---|---:|---:|---:|---:|---:|---:|---:|---:|");
-    for p in [Profile::HYBRID, Profile::NIST_HYBRID, Profile::PURE_PQ] {
+    for p in Profile::NAMED {
         let layout = Layout {
-            bank_a: vec![p],
+            party_a: vec![p],
             switch: vec![p],
-            bank_b: vec![p],
+            party_b: vec![p],
         };
         let mut n = Network::new(&layout).expect("network");
         let m = Message {
@@ -63,10 +63,10 @@ fn main() {
             SigningKey::generate(p.sig).expect("sig");
         });
         let seal = time(|| {
-            n.bank_a.seal(BANK_B, 1, &m, NOW, 600).expect("seal");
+            n.party_a.seal(PARTY_B, 1, &m, NOW, 600).expect("seal");
         });
         let envs: Vec<_> = (0..N + 10)
-            .map(|_| n.bank_a.seal(BANK_B, 1, &m, NOW, 600).expect("seal"))
+            .map(|_| n.party_a.seal(PARTY_B, 1, &m, NOW, 600).expect("seal"))
             .collect();
         let size = envs[0].to_bytes().len();
         let bare = Message {
@@ -74,8 +74,8 @@ fn main() {
             payload: m.payload.clone(),
         };
         let bare_size = n
-            .bank_a
-            .seal(BANK_B, 1, &bare, NOW, 600)
+            .party_a
+            .seal(PARTY_B, 1, &bare, NOW, 600)
             .expect("seal")
             .to_bytes()
             .len();
@@ -87,7 +87,7 @@ fn main() {
             i += 1;
         });
         let envs: Vec<_> = (0..N + 10)
-            .map(|_| n.bank_a.seal(BANK_B, 1, &m, NOW, 600).expect("seal"))
+            .map(|_| n.party_a.seal(PARTY_B, 1, &m, NOW, 600).expect("seal"))
             .collect();
         let mut outs = Vec::new();
         let mut i = 0;
@@ -102,7 +102,7 @@ fn main() {
         });
         let mut i = 0;
         let open = time(|| {
-            n.bank_b.open(&outs[i], NOW).expect("open");
+            n.party_b.open(&outs[i], NOW).expect("open");
             i += 1;
         });
         println!(

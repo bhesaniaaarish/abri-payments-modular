@@ -4,7 +4,8 @@
 
 | Version | Supported |
 |---|---|
-| 0.1.x | Yes, security fixes on the latest 0.1 release |
+| abri-payments-modular 0.1.x | Yes, security fixes on the latest 0.1 release |
+| Abri workspace 0.2.x | Yes, as upstream Abri |
 | Earlier | No |
 
 ## Reporting a vulnerability
@@ -15,11 +16,21 @@ If the Security tab offers no "Report a vulnerability" button (private vulnerabi
 
 ## Scope
 
-In scope: logic errors, key or plaintext leakage, nonce or key reuse, missing authentication, key commitment failures, policy or advisory bypass, key event log and checkpoint consistency flaws, memory safety in `abri-ffi`, and incorrect handling of malformed input in any crate.
+In scope: logic errors, key or plaintext leakage, nonce or key reuse, missing authentication, key commitment failures, policy or advisory bypass, key event log and checkpoint consistency flaws, memory safety in `abri-ffi`, and incorrect handling of malformed input in any crate. For `abri-payments-modular`: signature, role or trust chain bypass, redirection of a message, replay, key commitment or wrap binding failures, break notice or revocation rollback, and replay journal tampering.
 
 Out of scope: weaknesses in the underlying standardised algorithms themselves (report these to the relevant standards body or crate author), attacks that require control of the host operating system or physical access, and issues in vendored third-party crates that are not reachable through this workspace (report them upstream).
 
 ## Known limitations
+
+### abri-payments-modular
+
+- Version 0.1.0 has had no external audit. The AWS-LC FIPS module is validated; this crate is not.
+- The central switch learns the data key in every mode, and the content in inspect and translate modes. The design trusts the switch with confidentiality, not with authorship or destination.
+- One switch hop per message; one recipient per envelope.
+- Keys are passed as values; production keys belong in hardware or a key store.
+- Limits are listed in section 10 of `crates/abri-payments-modular/docs/WHITEPAPER.md`.
+
+### Abri workspace
 
 - The HQC strand is pre-standard. It is a Candidate and is never counted toward a security floor until a signed advisory marks it Active.
 - Security proofs in the quantum random oracle model (QROM) for parts of the construction are open items; see the limitations section of docs/WHITEPAPER.md.

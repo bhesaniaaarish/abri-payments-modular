@@ -3,15 +3,16 @@
 
 //! # abri-payments-modular
 //!
-//! Post-quantum payment messaging between a sending bank, a central switch and a receiving
-//! bank, with tokens from third-party issuers, on the FIPS 140-3 validated AWS-LC module.
+//! Post-quantum payment messaging between a sending party, a central switch and a receiving
+//! party, with tokens from third-party issuers, on the FIPS 140-3 validated AWS-LC module.
 //!
 //! - [`trust`]: the source of trust. One root key certifies every party by role.
 //! - [`issuer`]: third-party issuers, BIP-44 style token keys, delegations, tokens.
 //! - [`party`]: the [`party::Sdk`] that authors and seals, the [`party::Switch`] that routes
-//!   or translates, the [`party::Bank`] that opens.
+//!   or translates, the [`party::ReceivingParty`] that opens.
 //! - [`agility`]: primary and fallback profiles, signed break notices, automatic switch-over.
-//! - [`suite`]: ML-KEM, X25519, ECDH P-384, ML-DSA, ECDSA P-384 through `aws-lc-rs`.
+//! - [`suite`]: ML-KEM-512/768/1024, ML-DSA-44/65/87, ECDH and ECDSA on P-256, P-384 and
+//!   P-521, Ed25519, and X25519 (hybrid only), through `aws-lc-rs`.
 //! - [`envelope`]: the wire format and its three signatures.
 //! - [`replay`]: once-only acceptance with a MAC-chained journal.
 //! - [`runtime`]: refuse to start unless the module is in FIPS mode.

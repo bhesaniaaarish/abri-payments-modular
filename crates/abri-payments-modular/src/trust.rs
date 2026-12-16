@@ -4,7 +4,7 @@
 //! The source of trust: one root key, certificates for every party, a revocation list.
 //!
 //! The trust root is an offline ML-DSA-87 key held by the scheme operator. It signs:
-//! - a [`Certificate`] for each party key (issuer, SDK, central switch, bank), naming the
+//! - a [`Certificate`] for each party key (issuer, SDK, central switch, party), naming the
 //!   party, its [`Role`], its signature key, its key establishment key and a validity window;
 //! - a [`Revocation`] list, by sequence number, that withdraws certificates by serial;
 //! - break notices ([`crate::agility::BreakNotice`]) that retire algorithms.
@@ -33,12 +33,12 @@ pub const MAX_REVOKED: usize = 1 << 16;
 pub enum Role {
     /// A third-party token issuer: signs tokens and delegates token keys.
     Issuer = 1,
-    /// An SDK instance at a bank: authors and seals payment messages.
+    /// An SDK instance at a party: authors and seals payment messages.
     Sdk = 2,
     /// The central switch: routes, re-wraps and translates messages.
     Switch = 3,
-    /// A bank endpoint: receives and opens messages.
-    Bank = 4,
+    /// A party endpoint (party A or party B): receives and opens messages.
+    Party = 4,
 }
 
 impl Role {
@@ -47,7 +47,7 @@ impl Role {
             1 => Ok(Self::Issuer),
             2 => Ok(Self::Sdk),
             3 => Ok(Self::Switch),
-            4 => Ok(Self::Bank),
+            4 => Ok(Self::Party),
             _ => Err(Error::Format("unknown role")),
         }
     }
@@ -71,7 +71,7 @@ pub struct Certificate {
 pub struct CertificateRequest {
     /// Unique serial number, chosen by the root operator.
     pub serial: u64,
-    /// Party identifier, 1 to 64 printable ASCII bytes.
+    /// Participant identifier, 1 to 64 printable ASCII bytes.
     pub subject: String,
     /// Role granted.
     pub role: Role,
@@ -115,7 +115,7 @@ impl Certificate {
     pub fn serial(&self) -> u64 {
         self.serial
     }
-    /// Party identifier.
+    /// Participant identifier.
     pub fn subject(&self) -> &str {
         &self.subject
     }
@@ -287,9 +287,9 @@ impl TrustRoot {
         if r.not_after <= r.not_before {
             return Err(Error::Argument("empty validity window"));
         }
-        if matches!(r.role, Role::Switch | Role::Bank) && r.kem_key.is_none() {
+        if matches!(r.role, Role::Switch | Role::Party) && r.kem_key.is_none() {
             return Err(Error::Argument(
-                "a switch or bank certificate needs a key establishment key",
+                "a switch or party certificate needs a key establishment key",
             ));
         }
         let signature = self.key.sign(CERT_CONTEXT, &Certificate::tbs(&r))?;

@@ -16,7 +16,7 @@
 //!
 //! - The author signature (inside the ciphertext) binds the author, message identifier,
 //!   window, kind, final destination and message. It survives routing and translation, so the
-//!   final bank verifies the originating SDK end to end, and nobody can redirect the message.
+//!   final party verifies the originating SDK end to end, and nobody can redirect the message.
 //! - The sender signature covers the header and the body ciphertext (the content digest). In
 //!   route mode it stays the originating SDK's; after translation it is the switch's.
 //! - The hop signature covers the content digest and the wrap. Whoever wraps the data key
@@ -99,7 +99,7 @@ pub struct Header {
     pub kind: u16,
     /// The authoring SDK.
     pub author: String,
-    /// The final destination bank.
+    /// The final destination party.
     pub destination: String,
     /// The party that sealed this body: the author, or a switch after translation.
     pub sender: String,

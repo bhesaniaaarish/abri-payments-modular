@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use abri_payments_modular::agility::BreakNotice;
 use abri_payments_modular::envelope::Message;
 use abri_payments_modular::party::SwitchMode;
-use abri_payments_modular::sandbox::{Layout, Network, BANK_B, T0};
+use abri_payments_modular::sandbox::{Layout, Network, PARTY_B, T0};
 use abri_payments_modular::suite::Primitive;
 use abri_payments_modular::Result;
 
@@ -22,7 +22,7 @@ fn main() -> Result<()> {
         payload: b"status".to_vec(),
     };
 
-    let before = net.bank_a.seal(BANK_B, 2, &msg, now, 600)?;
+    let before = net.party_a.seal(PARTY_B, 2, &msg, now, 600)?;
     println!("before: {:?}", before.wrap.kem);
 
     let notice = BreakNotice::issue(
@@ -32,7 +32,11 @@ fn main() -> Result<()> {
         BTreeSet::from([Primitive::X25519, Primitive::EcdsaP384]),
     )?;
     let wire = notice.to_bytes();
-    for party in [net.bank_a.party(), net.switch.party(), net.bank_b.party()] {
+    for party in [
+        net.party_a.participant(),
+        net.switch.participant(),
+        net.party_b.participant(),
+    ] {
         let anchor = party.trust.anchor().clone();
         let changed = party
             .policy
@@ -44,10 +48,10 @@ fn main() -> Result<()> {
         );
     }
 
-    let after = net.bank_a.seal(BANK_B, 2, &msg, now, 600)?;
+    let after = net.party_a.seal(PARTY_B, 2, &msg, now, 600)?;
     println!("after: {:?}", after.wrap.kem);
     let out = net.switch.forward(&after, SwitchMode::Translate, now)?;
-    net.bank_b.open(&out.envelope, now)?;
+    net.party_b.open(&out.envelope, now)?;
     println!("delivered under the fallback profile");
     Ok(())
 }

@@ -52,6 +52,51 @@ impl Profile {
         sig: SigSuite::MlDsa87,
     };
 
+    /// Every component NIST-approved, hybrid at category 3: ML-KEM-768 with ECDH P-256,
+    /// ML-DSA-65 with ECDSA P-256.
+    pub const NIST_HYBRID_P256: Profile = Profile {
+        kem: KemSuite::MlKem768P256,
+        sig: SigSuite::MlDsa65EcdsaP256,
+    };
+    /// Every component NIST-approved, hybrid at category 5: ML-KEM-1024 with ECDH P-521,
+    /// ML-DSA-87 with ECDSA P-521.
+    pub const NIST_HYBRID_P521: Profile = Profile {
+        kem: KemSuite::MlKem1024P521,
+        sig: SigSuite::MlDsa87EcdsaP521,
+    };
+    /// X-Wing style key establishment with ML-DSA-65 and Ed25519 signatures.
+    pub const HYBRID_ED25519: Profile = Profile {
+        kem: KemSuite::MlKem768X25519,
+        sig: SigSuite::MlDsa65Ed25519,
+    };
+    /// Pure NIST post-quantum at category 3: ML-KEM-768, ML-DSA-65.
+    pub const PURE_PQ_768: Profile = Profile {
+        kem: KemSuite::MlKem768,
+        sig: SigSuite::MlDsa65,
+    };
+    /// Pure NIST post-quantum at category 1 (smallest, fastest): ML-KEM-512, ML-DSA-44.
+    pub const PURE_PQ_512: Profile = Profile {
+        kem: KemSuite::MlKem512,
+        sig: SigSuite::MlDsa44,
+    };
+
+    /// Every named profile.
+    pub const NAMED: [Profile; 8] = [
+        Self::HYBRID,
+        Self::HYBRID_ED25519,
+        Self::NIST_HYBRID,
+        Self::NIST_HYBRID_P256,
+        Self::NIST_HYBRID_P521,
+        Self::PURE_PQ,
+        Self::PURE_PQ_768,
+        Self::PURE_PQ_512,
+    ];
+
+    /// True when every primitive of the profile is NIST-approved (no X25519).
+    pub fn nist_approved(&self) -> bool {
+        self.primitives().iter().all(|p| p.nist_approved())
+    }
+
     /// Every primitive the profile depends on, with AES-256-GCM for the body.
     pub fn primitives(&self) -> BTreeSet<Primitive> {
         let mut s: BTreeSet<Primitive> = self.kem.primitives().iter().copied().collect();

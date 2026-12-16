@@ -21,16 +21,16 @@ Every signature in the system carries a context label, so a signature made for o
 
 | Role | May | Needs a key establishment key |
 |---|---|---|
-| Issuer | Sign delegations for token keys | No |
+| Token issuer | Sign delegations for token keys | No |
 | SDK | Author and seal messages; sign as sender and hop for its own messages | No |
 | Switch | Receive from SDKs; route, inspect, translate; sign as sender and hop | Yes |
-| Bank | Receive from a switch and open | Yes |
+| Party (party A, party B) | Receive from a switch and open | Yes |
 
-A verifier always asks for a specific role. A bank certificate cannot sign as a switch; an SDK certificate cannot be the hop that delivers to a bank.
+A verifier always asks for a specific role. A party certificate cannot sign as a switch; an SDK certificate cannot be the hop that delivers to a party.
 
 ## The chains a verifier walks
 
-**Token, at the SDK, the switch (inspect and translate) and bank B:**
+**Token, at the SDK, the switch (inspect and translate) and party B:**
 
 ```text
 pinned root ──cert──▶ issuer key ──delegation──▶ token key ──signature──▶ token
@@ -38,7 +38,7 @@ pinned root ──cert──▶ issuer key ──delegation──▶ token key �
 
 Each link checks its window at the current time and the revocation list. A token cannot outlive its delegation.
 
-**Author, at bank B (and at the switch in inspect and translate):**
+**Author, at party B (and at the switch in inspect and translate):**
 
 ```text
 pinned root ──cert (role SDK)──▶ author key ──author signature──▶ message, destination, window
@@ -51,7 +51,7 @@ pinned root ──cert (role SDK or switch)──▶ sender key ──sender sig
 pinned root ──cert (role SDK or switch)──▶ hop key ──hop signature──▶ content digest and wrap
 ```
 
-A sender other than the author must be a switch and must name the inbound digest as `prior`. A hop delivering to a bank must be a switch.
+A sender other than the author must be a switch and must name the inbound digest as `prior`. A hop delivering to a party must be a switch.
 
 **Key establishment:** the sender wraps the data key to the key named in the recipient's valid certificate; the recipient finds its own credential by the key fingerprint in the wrap.
 

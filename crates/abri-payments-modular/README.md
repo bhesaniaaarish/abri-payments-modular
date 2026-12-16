@@ -1,11 +1,11 @@
 # abri-payments-modular
 
-**Post-quantum payment messaging between banks, a central switch and third-party token issuers, on FIPS 140-3 validated cryptography.**
+**Post-quantum payment messaging between parties, a central switch and third-party token issuers, on FIPS 140-3 validated cryptography.**
 
 Part of [Abri](https://github.com/bhesaniaaarish/abri) by Aarish Bhesania. Version 0.1.0. Apache-2.0.
 
 ```text
- issuer ──token──▶ SDK at bank A ──envelope──▶ central switch ──envelope──▶ bank B
+ issuer ──token──▶ SDK at party A ──envelope──▶ central switch ──envelope──▶ party B
                    verify token                route: re-wrap the data key
                    author-sign, seal           translate: open, verify, re-seal
 ```
@@ -14,9 +14,9 @@ Part of [Abri](https://github.com/bhesaniaaarish/abri) by Aarish Bhesania. Versi
 
 | Capability | How |
 |---|---|
-| SDK component at the sending bank | Verifies issuer tokens, signs the message as author, seals it to the switch |
-| Bank A to switch to bank B, with re-encryption | Translate mode: the switch decrypts, verifies the author and every issuer signature, re-encrypts for bank B |
-| Simple routing | Route mode: the switch re-wraps only the data key for bank B; the body passes through untouched |
+| SDK component at the sending party | Verifies issuer tokens, signs the message as author, seals it to the switch |
+| Party A to switch to party B, with re-encryption | Translate mode: the switch decrypts, verifies the author and every issuer signature, re-encrypts for party B |
+| Simple routing | Route mode: the switch re-wraps only the data key for party B; the body passes through untouched |
 | Choice of algorithms, automatic fallback | A primary profile and ordered fallbacks; a signed break notice from the trust root moves every party to the next intact profile |
 | One source of trust | One root key certifies every party by role; every signature traces back to it |
 
@@ -24,11 +24,23 @@ Part of [Abri](https://github.com/bhesaniaaarish/abri) by Aarish Bhesania. Versi
 
 All primitives come from AWS-LC through `aws-lc-rs`, built in FIPS mode by default.
 
-| Profile | Key establishment | Signatures |
-|---|---|---|
-| `HYBRID` (default primary) | ML-KEM-768 + X25519, X-Wing style combiner | ML-DSA-65 + ECDSA P-384 |
-| `NIST_HYBRID` | ML-KEM-1024 + ECDH P-384, HKDF-SHA-384 combiner | ML-DSA-87 + ECDSA P-384 |
-| `PURE_PQ` | ML-KEM-1024 | ML-DSA-87 |
+| Function | Suites |
+|---|---|
+| Key establishment (7) | ML-KEM-512, ML-KEM-768, ML-KEM-1024; ML-KEM-768 + ECDH P-256; ML-KEM-1024 + ECDH P-384; ML-KEM-1024 + ECDH P-521; ML-KEM-768 + X25519 (X-Wing style) |
+| Signatures (10) | ML-DSA-44, ML-DSA-65, ML-DSA-87; composites ML-DSA-44 + ECDSA P-256, ML-DSA-44 + Ed25519, ML-DSA-65 + ECDSA P-256, ML-DSA-65 + ECDSA P-384, ML-DSA-65 + Ed25519, ML-DSA-87 + ECDSA P-384, ML-DSA-87 + ECDSA P-521 |
+
+| Profile | Key establishment | Signatures | All NIST-approved |
+|---|---|---|---|
+| `HYBRID` (default primary) | ML-KEM-768 + X25519, X-Wing style | ML-DSA-65 + ECDSA P-384 | No (X25519) |
+| `HYBRID_ED25519` | ML-KEM-768 + X25519, X-Wing style | ML-DSA-65 + Ed25519 | No (X25519) |
+| `NIST_HYBRID` | ML-KEM-1024 + ECDH P-384 | ML-DSA-87 + ECDSA P-384 | Yes |
+| `NIST_HYBRID_P256` | ML-KEM-768 + ECDH P-256 | ML-DSA-65 + ECDSA P-256 | Yes |
+| `NIST_HYBRID_P521` | ML-KEM-1024 + ECDH P-521 | ML-DSA-87 + ECDSA P-521 | Yes |
+| `PURE_PQ` | ML-KEM-1024 | ML-DSA-87 | Yes |
+| `PURE_PQ_768` | ML-KEM-768 | ML-DSA-65 | Yes |
+| `PURE_PQ_512` | ML-KEM-512 | ML-DSA-44 | Yes |
+
+Any other pairing of the 7 key establishment suites and 10 signature suites can be used as a custom `Profile { kem, sig }`; every one of the 70 pairs is tested end to end.
 
 Bodies use AES-256-GCM with a key commitment. Party keys can come from one seed along BIP-44 style paths (`m/44'/coin'/account'/change'/index'`, hardened only).
 
@@ -46,14 +58,14 @@ cargo bench --offline --bench throughput
 ```rust,no_run
 use abri_payments_modular::envelope::Message;
 use abri_payments_modular::party::SwitchMode;
-use abri_payments_modular::sandbox::{Layout, Network, BANK_B, T0};
+use abri_payments_modular::sandbox::{Layout, Network, PARTY_B, T0};
 
 let mut net = Network::new(&Layout::default())?;
 let now = T0 + 1000;
 let msg = Message { tokens: vec![net.token(now, b"voucher:500")?], payload: b"pay 500".to_vec() };
-let env = net.bank_a.seal(BANK_B, 1, &msg, now, 600)?;
+let env = net.party_a.seal(PARTY_B, 1, &msg, now, 600)?;
 let out = net.switch.forward(&env, SwitchMode::Translate, now)?;
-let opened = net.bank_b.open(&out.envelope, now)?;
+let opened = net.party_b.open(&out.envelope, now)?;
 assert_eq!(opened.message, msg);
 # Ok::<(), abri_payments_modular::Error>(())
 ```

@@ -1,12 +1,11 @@
 <p align="center"><img src="https://raw.githubusercontent.com/bhesaniaaarish/abri/main/docs/brand/abri-lockup.png" alt="Abri: encryption that survives quantum and AI attacks" width="720"></p>
 
 <p align="center">
-  <a href="https://github.com/bhesaniaaarish/abri/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/bhesaniaaarish/abri/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=0e1b2a" alt="CI"></a>
-  <a href="https://github.com/bhesaniaaarish/abri/actions/workflows/assurance.yml"><img src="https://img.shields.io/github/actions/workflow/status/bhesaniaaarish/abri/assurance.yml?branch=main&style=for-the-badge&label=assurance&labelColor=0e1b2a" alt="Assurance"></a>
-  <a href="https://github.com/bhesaniaaarish/abri/releases/latest"><img src="https://img.shields.io/github/v/release/bhesaniaaarish/abri?include_prereleases&style=for-the-badge&color=e3c53a&labelColor=0e1b2a" alt="Release"></a>
-  <a href="https://bhesaniaaarish.github.io/abri/attacks-tested.html"><img src="https://img.shields.io/badge/red%20team-60%20attacks%2C%200%20unexpected-3fd08a?style=for-the-badge&labelColor=0e1b2a" alt="Red team"></a>
+  <a href="https://github.com/bhesaniaaarish/abri-payments-modular/actions/workflows/payments.yml"><img src="https://img.shields.io/github/actions/workflow/status/bhesaniaaarish/abri-payments-modular/payments.yml?branch=main&style=for-the-badge&label=payments&labelColor=0e1b2a" alt="Payments CI"></a>
+  <a href="https://github.com/bhesaniaaarish/abri-payments-modular/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/bhesaniaaarish/abri-payments-modular/ci.yml?branch=main&style=for-the-badge&label=Abri%20CI&labelColor=0e1b2a" alt="Abri CI"></a>
+  <img src="https://img.shields.io/badge/crypto-AWS--LC%20FIPS%20140--3-3fd08a?style=for-the-badge&labelColor=0e1b2a" alt="AWS-LC FIPS 140-3">
   <img src="https://img.shields.io/badge/rust-1.91%2B-c22a36?style=for-the-badge&logo=rust&labelColor=0e1b2a" alt="Rust 1.91+">
-  <a href="https://github.com/bhesaniaaarish/abri/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-2ec5ee?style=for-the-badge&labelColor=0e1b2a" alt="Apache-2.0"></a>
+  <a href="https://github.com/bhesaniaaarish/abri-payments-modular/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-2ec5ee?style=for-the-badge&labelColor=0e1b2a" alt="Apache-2.0"></a>
 </p>
 
 <p align="center">
@@ -17,15 +16,56 @@
   <a href="https://github.com/bhesaniaaarish/abri/blob/main/VERIFY.md"><b>Verify a release</b></a>
 </p>
 
-> **This repository is `abri-payments-modular`**, a fork of Abri by Aarish Bhesania that adds
-> [`crates/abri-payments-modular`](crates/abri-payments-modular): post-quantum payment messaging
-> between banks, a central switch and third-party token issuers, on the FIPS 140-3 validated
-> AWS-LC module. Start with its [README](crates/abri-payments-modular/README.md),
-> [developer guide](crates/abri-payments-modular/docs/DEVELOPER-GUIDE.md) and
-> [white paper](crates/abri-payments-modular/docs/WHITEPAPER.md). The Abri workspace below is
-> unchanged from Abri 0.2.0.
+# abri-payments-modular
 
-# Abri
+**Post-quantum payment messaging between parties, a central switch and third-party token issuers, on the FIPS 140-3 validated AWS-LC module.** A fork of [Abri](https://github.com/bhesaniaaarish/abri), designed and built by [Aarish Bhesania](https://github.com/bhesaniaaarish).
+
+```text
+ issuer ──token──▶ SDK at party A ──envelope──▶ central switch ──envelope──▶ party B
+                   verify token                route: re-wrap the data key
+                   author-sign, seal           translate: open, verify, re-seal
+```
+
+## What this repository holds
+
+| Part | Where | Status |
+|---|---|---|
+| **abri-payments-modular 0.1.0** | [`crates/abri-payments-modular`](crates/abri-payments-modular) | The subject of this fork. Its own lock file and vendor step; builds on AWS-LC in FIPS mode. |
+| Abri workspace 0.2.0 | `crates/abri-*`, `crates/abri` | Unchanged from upstream Abri 0.2.0, kept so both can be built and compared side by side. |
+
+## abri-payments-modular at a glance
+
+- **SDK** at the sending party: verifies issuer tokens, signs as author, seals to the switch.
+- **Central switch**: simple routing (re-wraps only the data key), inspect and route, or translate (decrypt, verify the author and every issuer signature, re-encrypt for party B).
+- **Party**: verifies the author, the switch and every token before acting; once-only acceptance.
+- **One source of trust**: an offline root certifies every party by role, revokes by sequenced lists, and retires algorithms by signed break notices.
+- **Algorithm agility**: a primary profile and ordered fallbacks; a break notice moves every party to the next intact profile.
+- **Every NIST-approved post-quantum and classical primitive available in AWS-LC**: ML-KEM-512, 768, 1024; ML-DSA-44, 65, 87; ECDH and ECDSA on P-256, P-384, P-521; Ed25519; AES-256-GCM; SHA-2, SHA-3, HMAC, HKDF. X25519 (not approved) appears only inside the X-Wing style hybrid.
+- **BIP-44 style key tree** for ML-DSA keys, hardened only.
+
+| Document | |
+|---|---|
+| [README](crates/abri-payments-modular/README.md) | Quick start |
+| [Description](crates/abri-payments-modular/docs/DESCRIPTION.md) | One page |
+| [White paper](crates/abri-payments-modular/docs/WHITEPAPER.md) | Design, security argument, limits |
+| [Trust model](crates/abri-payments-modular/docs/TRUST-MODEL.md) | The source of trust |
+| [Implementation](crates/abri-payments-modular/docs/IMPLEMENTATION.md) | Wire format and pipelines |
+| [Use cases and sample flows](crates/abri-payments-modular/docs/USE-CASES.md) | Every flow, step by step |
+| [Developer guide](crates/abri-payments-modular/docs/DEVELOPER-GUIDE.md) | From first build to production |
+| [Approved algorithms](crates/abri-payments-modular/docs/APPROVED-ALGORITHMS.md) | Every primitive, its standard and source |
+| [Benchmarks](crates/abri-payments-modular/docs/BENCHMARKS.md) | Measured cost per step and profile |
+
+```sh
+cd crates/abri-payments-modular
+./scripts/vendor.sh && cargo test --offline && cargo run --offline --example quickstart
+```
+
+---
+
+# The Abri workspace (upstream 0.2.0)
+
+The rest of this page is the upstream Abri README, unchanged. Its website, white paper and release links point to the upstream project.
+
 
 **Encryption that survives quantum and AI attacks.** Designed and built by [Aarish Bhesania](https://github.com/bhesaniaaarish).
 
@@ -73,11 +113,11 @@ Command line, a payment notice relayed through a payment switch (the switch re-w
 
 ```sh
 abri keygen --profile compact --out keys --name payment-switch
-abri keygen --profile compact --out keys --name beneficiary-bank
+abri keygen --profile compact --out keys --name beneficiary-party
 abri seal   --to keys/payment-switch.pub --intent payment-notice --in otp.txt --out hop1.env
 abri rewrap --id keys/payment-switch.id --intent payment-notice --allow-first-contact \
-            --to keys/beneficiary-bank.pub --in hop1.env --out hop2.env
-abri open   --id keys/beneficiary-bank.id --intent payment-notice --allow-first-contact \
+            --to keys/beneficiary-party.pub --in hop1.env --out hop2.env
+abri open   --id keys/beneficiary-party.id --intent payment-notice --allow-first-contact \
             --in hop2.env --out otp.out
 ```
 
@@ -93,19 +133,19 @@ fn main() -> abri::Result<()> {
 
     // The recipient creates an identity and a secret strand for this sender, installs the
     // secret, and hands the sender its public bundle with the secret attached (out of band).
-    let mut bank = Identity::generate_for(b"beneficiary-bank", &[Profile::Default])?;
+    let mut party = Identity::generate_for(b"beneficiary-party", &[Profile::Default])?;
     let secret = SecretStrand::generate()?;
-    bank.install_secret("payment-switch", secret.clone())?; // bound to the peer label
-    let to_bank = bank.export_public()?.with_secret(secret.clone());
+    party.install_secret("payment-switch", secret.clone())?; // bound to the peer label
+    let to_party = party.export_public()?.with_secret(secret.clone());
 
     // Seal by intent: the policy picks the strands, profile and floors.
     // `seal_detailed` also says what protects the record: SecretStrand here, PublicKeyOnly for a
     // wrap without a relationship secret (first contact).
-    let (sealed, guarantee) = engine.seal_detailed("default", &[to_bank], b"payment instruction")?;
+    let (sealed, guarantee) = engine.seal_detailed("default", &[to_party], b"payment instruction")?;
     assert_eq!(guarantee, Guarantee::SecretStrand);
 
     // The receiver states what it expects and learns what authenticated the data.
-    let opened = engine.open(&bank, &sealed, &Expect::intent("default"))?;
+    let opened = engine.open(&party, &sealed, &Expect::intent("default"))?;
     assert_eq!(&opened.plaintext[..], b"payment instruction");
     assert_eq!(opened.relationship, Some(secret.relationship()));
     assert_eq!(opened.peer.as_deref(), Some("payment-switch"));
@@ -127,7 +167,7 @@ Runnable examples (`cargo run --offline --release -p abri --example <name>`):
 
 | Example | Use case |
 |---|---|
-| `payment_otp` | Payer app to payment switch to beneficiary bank, end to end and hop by hop |
+| `payment_otp` | Payer app to payment switch to beneficiary party, end to end and hop by hop |
 | `pii_storage` | Personal data per field, blind-index search, key rotation, crypto-shredding, honey records |
 | `api_payloads` | Stream sessions for API traffic with a small per-request overhead |
 | `password_storage` | Argon2id with a pepper sealed under the Maximum profile |
@@ -153,6 +193,7 @@ Runnable examples (`cargo run --offline --release -p abri --example <name>`):
 | `abri` | Plug-and-play facade: identities, bundles, seal and open by intent, streams, storage presets |
 | `abri-cli` | The `abri` command line tool |
 | `abri-ffi` | C ABI over the facade, with a hand-written header (`crates/abri-ffi/include/abri.h`) |
+| `abri-payments-modular` | This fork: payment messaging on AWS-LC FIPS (separate lock file, outside the workspace) |
 
 ## Status
 

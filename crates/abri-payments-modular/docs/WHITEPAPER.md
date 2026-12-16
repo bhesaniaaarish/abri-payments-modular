@@ -6,28 +6,28 @@
 
 ## Abstract
 
-Payment messages between banks travel through a central switch and often carry tokens from third parties: vouchers, entitlements, consents, limits. Each message needs confidentiality against everyone but its endpoints, an author that cannot be forged or denied, and tokens whose issuer can be proven. A record captured today must stay confidential after large quantum computers exist, and a scheme must be able to retire an algorithm overnight when it breaks. `abri-payments-modular` meets these needs with one envelope format, three signatures, one source of trust and a signed algorithm policy. Every primitive comes from the FIPS 140-3 validated AWS-LC module.
+Payment messages between parties travel through a central switch and often carry tokens from third parties: vouchers, entitlements, consents, limits. Each message needs confidentiality against everyone but its endpoints, an author that cannot be forged or denied, and tokens whose issuer can be proven. A record captured today must stay confidential after large quantum computers exist, and a scheme must be able to retire an algorithm overnight when it breaks. `abri-payments-modular` meets these needs with one envelope format, three signatures, one source of trust and a signed algorithm policy. Every primitive comes from the FIPS 140-3 validated AWS-LC module.
 
 ## 1. Setting
 
-Four kinds of party take part.
+Five kinds of participant take part.
 
-| Party | Role | Holds |
+| Participant | Role | Holds |
 |---|---|---|
 | Trust root | Scheme operator, offline | Root signing key |
-| Issuer | Third party that signs tokens | Certified key, master seed for token keys |
-| SDK | Component inside the sending bank | Signing keys |
-| Central switch | Routes and translates between banks | Signing and key establishment keys |
-| Bank | Receiving endpoint | Signing and key establishment keys |
+| Token issuer | Third party that signs tokens | Certified key, master seed for token keys |
+| SDK | Component inside the sending party | Signing keys |
+| Central switch | Routes and translates between parties | Signing and key establishment keys |
+| Party (party A, party B) | Endpoint that sends through its SDK and receives from the switch | Signing and key establishment keys |
 
-A message goes from the SDK at bank A, through the switch, to bank B. Bank A never sends to bank B directly, and bank B accepts a message only if a switch handled it.
+A message goes from the SDK at party A, through the switch, to party B. Party A never sends to party B directly, and party B accepts a message only if a switch handled it.
 
 ## 2. Goals
 
-1. **Confidentiality.** Only the switch and the destination bank can read a message, under a key establishment that resists a quantum adversary.
-2. **Authorship.** Bank B can prove that the SDK of bank A authored the exact message, for this destination, in this window, even after translation by the switch.
+1. **Confidentiality.** Only the switch and the destination party can read a message, under a key establishment that resists a quantum adversary.
+2. **Authorship.** Party B can prove that the SDK of party A authored the exact message, for this destination, in this window, even after translation by the switch.
 3. **Token provenance.** Every issuer token verifies through a chain to the trust root.
-4. **Routing integrity.** No party, the switch included, can redirect a message to another bank or change its content without detection.
+4. **Routing integrity.** No party, the switch included, can redirect a message to another party or change its content without detection.
 5. **Once only.** A message is accepted once at each hop until it expires.
 6. **Agility.** The scheme names a primary algorithm profile and fallbacks; a root notice moves every party to a fallback without new software.
 7. **Validated primitives.** Every approved algorithm comes from a validated module; anything else is named and isolated.
@@ -36,18 +36,29 @@ A message goes from the SDK at bank A, through the switch, to bank B. Bank A nev
 
 | Function | Algorithms | Source |
 |---|---|---|
-| Key establishment | ML-KEM-768, ML-KEM-1024 (FIPS 203); X25519; ECDH P-384 (SP 800-56A) | AWS-LC |
-| Signatures | ML-DSA-65, ML-DSA-87 (FIPS 204); ECDSA P-384 (FIPS 186-5) | AWS-LC |
+| Key establishment | ML-KEM-512, 768, 1024 (FIPS 203); ECDH P-256, P-384, P-521 (SP 800-56A); X25519 | AWS-LC |
+| Signatures | ML-DSA-44, 65, 87 (FIPS 204); ECDSA P-256, P-384, P-521 and Ed25519 (FIPS 186-5) | AWS-LC |
 | Encryption | AES-256-GCM (SP 800-38D) | AWS-LC |
 | Hashing and derivation | SHA-384, SHA3-256, HMAC-SHA-384, HMAC-SHA-512, HKDF-SHA-384 | AWS-LC |
 
-Three profiles ship:
+Seven key establishment suites and ten signature suites combine into profiles. Eight are named:
 
-- **Hybrid** (ML-KEM-768 with X25519, ML-DSA-65 with ECDSA P-384). Confidentiality holds while either key establishment holds; unforgeability while either signature holds.
-- **NIST hybrid** (ML-KEM-1024 with ECDH P-384, ML-DSA-87 with ECDSA P-384). The same property, with every component NIST-approved.
-- **Pure post-quantum** (ML-KEM-1024, ML-DSA-87). One component per function, both approved.
+| Profile | Key establishment | Signatures | All NIST-approved |
+|---|---|---|---|
+| `HYBRID` (default primary) | ML-KEM-768 + X25519, X-Wing style | ML-DSA-65 + ECDSA P-384 | No (X25519) |
+| `HYBRID_ED25519` | ML-KEM-768 + X25519, X-Wing style | ML-DSA-65 + Ed25519 | No (X25519) |
+| `NIST_HYBRID` | ML-KEM-1024 + ECDH P-384 | ML-DSA-87 + ECDSA P-384 | Yes |
+| `NIST_HYBRID_P256` | ML-KEM-768 + ECDH P-256 | ML-DSA-65 + ECDSA P-256 | Yes |
+| `NIST_HYBRID_P521` | ML-KEM-1024 + ECDH P-521 | ML-DSA-87 + ECDSA P-521 | Yes |
+| `PURE_PQ` | ML-KEM-1024 | ML-DSA-87 | Yes |
+| `PURE_PQ_768` | ML-KEM-768 | ML-DSA-65 | Yes |
+| `PURE_PQ_512` | ML-KEM-512 | ML-DSA-44 | Yes |
 
-The X25519 hybrid follows the X-Wing construction: SHA3-256 over the ML-KEM shared secret, the X25519 shared secret, the X25519 ephemeral key and the recipient's X25519 key. It uses its own label, so it does not interoperate with the IETF X-Wing draft. The P-384 hybrid concatenates both secrets as the input of HKDF-SHA-384 (SP 800-56C two-step), with both ciphertexts and the static key in the context.
+Any other pairing of the 7 key establishment suites and 10 signature suites can be used as a custom `Profile { kem, sig }`; every one of the 70 pairs is tested end to end.
+
+A hybrid key establishment stays confidential while either component holds; a composite signature stays unforgeable while either component holds. A pure suite rests on its single post-quantum component.
+
+The X25519 hybrid follows the X-Wing construction: SHA3-256 over the ML-KEM shared secret, the X25519 shared secret, the X25519 ephemeral key and the recipient's X25519 key. It uses its own label, so it does not interoperate with the IETF X-Wing draft. The ECDH hybrids (P-256, P-384, P-521) concatenate both secrets as the input of HKDF-SHA-384 (SP 800-56C two-step), with both ciphertexts and the static key in the context.
 
 ## 4. The envelope
 
@@ -61,7 +72,7 @@ wrap     recipient, KEM suite, recipient key fingerprint, KEM ciphertext,
 hop      signer, signer key fingerprint, signature over (content digest, wrap)
 ```
 
-**Author signature** (inside the ciphertext). Covers the message identifier, window, kind, author, author key, destination and message. It never changes after the SDK makes it, so bank B verifies bank A end to end in every mode. It lives inside the encryption, so observers cannot use it to link messages to an author.
+**Author signature** (inside the ciphertext). Covers the message identifier, window, kind, author, author key, destination and message. It never changes after the SDK makes it, so party B verifies party A end to end in every mode. It lives inside the encryption, so observers cannot use it to link messages to an author.
 
 **Sender signature.** Covers SHA-384 of the header and the body ciphertext, the content digest. In route mode it remains the SDK's; in translate mode it is the switch's, and the header names the inbound digest as `prior`.
 
@@ -79,11 +90,11 @@ hop      signer, signer key fingerprint, signature over (content digest, wrap)
 | Inspect and route | Yes | Yes | No | SDK's |
 | Translate | Yes | Yes | New data key, new ciphertext | Switch's, with `prior` |
 
-Route is the cheapest: one decapsulation and one encapsulation. Translate lets the switch move a message between profiles (for example from a hybrid bank to a pure post-quantum bank) and give bank B a sender it already trusts. In every mode the switch verifies the SDK's sender and hop signatures before it touches the data key, and bank B verifies the author signature.
+Route is the cheapest: one decapsulation and one encapsulation. Translate lets the switch move a message between profiles (for example from a hybrid party to a pure post-quantum party) and give party B a sender it already trusts. In every mode the switch verifies the SDK's sender and hop signatures before it touches the data key, and party B verifies the author signature.
 
 ## 6. Source of trust
 
-One root key, kept offline, signs certificates that bind an identifier and a role (issuer, SDK, switch, bank) to keys and a window. Parties pin the root key out of band. A revocation list signed by the root withdraws serials; a newer sequence number replaces an older list and an older list is refused. Issuers do not sign tokens with their certified key: they delegate short-lived token keys derived from one seed along BIP-44 style paths, so a token key compromise is bounded by its delegation window, and revoking the issuer certificate cuts every token at once. See [TRUST-MODEL.md](TRUST-MODEL.md).
+One root key, kept offline, signs certificates that bind an identifier and a role (issuer, SDK, switch, party) to keys and a window. Parties pin the root key out of band. A revocation list signed by the root withdraws serials; a newer sequence number replaces an older list and an older list is refused. Issuers do not sign tokens with their certified key: they delegate short-lived token keys derived from one seed along BIP-44 style paths, so a token key compromise is bounded by its delegation window, and revoking the issuer certificate cuts every token at once. See [TRUST-MODEL.md](TRUST-MODEL.md).
 
 ## 7. Algorithm agility
 
@@ -113,13 +124,13 @@ Each hop records SHA-384 of (author, message identifier) until the message expir
 ## 10. Limits
 
 - A switch in any mode learns the data key, and in inspect and translate modes the content. The design trusts the switch with confidentiality; it does not trust it with authorship or destination.
-- Route mode does not let the switch check tokens; bank B checks them at open.
+- Route mode does not let the switch check tokens; party B checks them at open.
 - One recipient per wrap. Multicast is several envelopes.
-- Tokens are checked against the clock of each party that checks them, so a token must stay valid until the message reaches bank B.
+- Tokens are checked against the clock of each party that checks them, so a token must stay valid until the message reaches party B.
 - The time source is the caller's. A party with a wrong clock refuses valid messages or accepts expired ones within its skew.
 - The sandbox generates keys in memory. Production keys belong in hardware or a key store with export controls; the crate takes keys as values.
 - This is version 0.1.0 and has not had an external audit.
 
 ## 11. Measured cost
 
-See [BENCHMARKS.md](BENCHMARKS.md). On one core of a shared cloud machine, each step of the flow (seal, route, translate, open) takes between about 0.8 and 2.8 milliseconds per message, so one core handles several hundred to over a thousand messages a second per step. Post-quantum signatures dominate both time and size: an envelope without tokens is 12 to 17 kilobytes (three post-quantum signatures), and each issuer token adds about 10 kilobytes (its delegation, key and two signatures).
+See [BENCHMARKS.md](BENCHMARKS.md). On one core of a shared cloud machine, each step of the flow (seal, route, translate, open) takes between about 0.4 and 3.5 milliseconds per message depending on the profile, so one core handles several hundred to a few thousand messages a second per step. Post-quantum signatures dominate both time and size: an envelope without tokens is 9 to 17 kilobytes (three post-quantum signatures), and each issuer token adds about 10 kilobytes (its delegation, key and two signatures).

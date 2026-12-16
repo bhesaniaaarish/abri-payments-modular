@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Aarish Bhesania
 
-//! The parties: the SDK at the sending bank, the central switch, the receiving bank.
+//! The parties: the SDK at the sending party, the central switch, the receiving party.
 //!
 //! ```text
-//!  issuer ──tokens──▶ SDK (bank A) ──envelope──▶ central switch ──envelope──▶ bank B
+//!  issuer ──tokens──▶ SDK (party A) ──envelope──▶ central switch ──envelope──▶ party B
 //!                     author + seal              route: re-wrap the data key
 //!                                                translate: open, verify, re-seal
 //! ```
@@ -67,7 +67,7 @@ impl Credential {
 }
 
 /// Shared state of every party.
-pub struct Party {
+pub struct Participant {
     id: String,
     role: Role,
     creds: Vec<Credential>,
@@ -80,9 +80,9 @@ pub struct Party {
     max_ttl: u64,
 }
 
-impl core::fmt::Debug for Party {
+impl core::fmt::Debug for Participant {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("Party")
+        f.debug_struct("Participant")
             .field("id", &self.id)
             .field("role", &self.role)
             .field("credentials", &self.creds.len())
@@ -119,7 +119,7 @@ pub struct Routed {
     pub destination: String,
 }
 
-impl Party {
+impl Participant {
     /// A party `id` in `role` with its credentials (one per profile), trust store, policy and
     /// replay store.
     ///
@@ -137,7 +137,7 @@ impl Party {
     ) -> Result<Self> {
         check_id(id.as_bytes())?;
         if creds.is_empty() {
-            return Err(Error::Argument("a party needs a credential"));
+            return Err(Error::Argument("a participant needs a credential"));
         }
         if creds
             .iter()
@@ -212,7 +212,7 @@ impl Party {
         let sender_sig = if header.sender == self.id {
             signer.sig.sign(SENDER_CONTEXT, &digest)?
         } else {
-            return Err(Error::Argument("sender must be this party"));
+            return Err(Error::Argument("sender must be this participant"));
         };
         self.finish(header, header_bytes, body, sender_sig, dek, signer, next)
     }
@@ -366,10 +366,10 @@ impl Party {
     }
 }
 
-/// The SDK at a sending bank: checks issuer tokens, authors and seals messages to the switch.
+/// The SDK at a sending party: checks issuer tokens, authors and seals messages to the switch.
 #[derive(Debug)]
 pub struct Sdk {
-    party: Party,
+    party: Participant,
     switch: String,
 }
 
@@ -379,9 +379,9 @@ impl Sdk {
     /// # Errors
     ///
     /// [`Error::Argument`] when the party is not in [`Role::Sdk`].
-    pub fn new(party: Party, switch: &str) -> Result<Self> {
+    pub fn new(party: Participant, switch: &str) -> Result<Self> {
         if party.role != Role::Sdk {
-            return Err(Error::Argument("an SDK party needs the SDK role"));
+            return Err(Error::Argument("an SDK participant needs the SDK role"));
         }
         check_id(switch.as_bytes())?;
         Ok(Self {
@@ -391,7 +391,7 @@ impl Sdk {
     }
 
     /// The party state (trust store, policy).
-    pub fn party(&mut self) -> &mut Party {
+    pub fn participant(&mut self) -> &mut Participant {
         &mut self.party
     }
 
@@ -442,7 +442,7 @@ impl Sdk {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SwitchMode {
     /// Simple routing: verify the sender and hop, unwrap the data key, re-wrap it to the
-    /// destination bank. The body and the author's sender signature pass through unchanged.
+    /// destination party. The body and the author's sender signature pass through unchanged.
     Route,
     /// Route after a full inspection: also decrypt, verify the author and every issuer token.
     InspectRoute,
@@ -454,7 +454,7 @@ pub enum SwitchMode {
 /// The central switch.
 #[derive(Debug)]
 pub struct Switch {
-    party: Party,
+    party: Participant,
 }
 
 impl Switch {
@@ -463,19 +463,21 @@ impl Switch {
     /// # Errors
     ///
     /// [`Error::Argument`] when the party is not in [`Role::Switch`].
-    pub fn new(party: Party) -> Result<Self> {
+    pub fn new(party: Participant) -> Result<Self> {
         if party.role != Role::Switch {
-            return Err(Error::Argument("a switch party needs the switch role"));
+            return Err(Error::Argument(
+                "a switch participant needs the switch role",
+            ));
         }
         Ok(Self { party })
     }
 
     /// The party state (trust store, policy).
-    pub fn party(&mut self) -> &mut Party {
+    pub fn participant(&mut self) -> &mut Participant {
         &mut self.party
     }
 
-    /// Forwards an inbound envelope to its destination bank in the given mode.
+    /// Forwards an inbound envelope to its destination party in the given mode.
     ///
     /// # Errors
     ///
@@ -487,7 +489,7 @@ impl Switch {
                 "the switch accepts only author-sealed messages",
             ));
         }
-        let (signer, next) = p.choose(&env.header.destination, Role::Bank, now)?;
+        let (signer, next) = p.choose(&env.header.destination, Role::Party, now)?;
         let out = match mode {
             SwitchMode::Route | SwitchMode::InspectRoute => {
                 let dek = if mode == SwitchMode::Route {
@@ -532,32 +534,34 @@ impl Switch {
     }
 }
 
-/// A receiving bank.
+/// A receiving party.
 #[derive(Debug)]
-pub struct Bank {
-    party: Party,
+pub struct ReceivingParty {
+    party: Participant,
 }
 
-impl Bank {
-    /// A bank endpoint.
+impl ReceivingParty {
+    /// A party endpoint.
     ///
     /// # Errors
     ///
-    /// [`Error::Argument`] when the party is not in [`Role::Bank`].
-    pub fn new(party: Party) -> Result<Self> {
-        if party.role != Role::Bank {
-            return Err(Error::Argument("a bank party needs the bank role"));
+    /// [`Error::Argument`] when the party is not in [`Role::Party`].
+    pub fn new(party: Participant) -> Result<Self> {
+        if party.role != Role::Party {
+            return Err(Error::Argument(
+                "a receiving participant needs the party role",
+            ));
         }
         Ok(Self { party })
     }
 
     /// The party state (trust store, policy).
-    pub fn party(&mut self) -> &mut Party {
+    pub fn participant(&mut self) -> &mut Participant {
         &mut self.party
     }
 
-    /// Opens a message addressed to this bank: every signature, every token, and the replay
-    /// record. A message reaches a bank only through a switch, so the hop must be a switch.
+    /// Opens a message addressed to this party: every signature, every token, and the replay
+    /// record. A message reaches a party only through a switch, so the hop must be a switch.
     ///
     /// # Errors
     ///
@@ -568,7 +572,7 @@ impl Bank {
         }
         if env.hop.signer == env.header.author {
             return Err(Error::Trust(
-                "a bank accepts messages only through a switch",
+                "a party accepts messages only through a switch",
             ));
         }
         let opened = self.party.open_inner(env, now)?.opened;

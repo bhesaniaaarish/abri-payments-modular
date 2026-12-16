@@ -6,16 +6,26 @@ Every cryptographic operation runs inside AWS-LC, called through `aws-lc-rs` 1.2
 
 | Primitive | Standard | NIST status | Used for |
 |---|---|---|---|
-| ML-KEM-768, ML-KEM-1024 | FIPS 203 | Approved | Key establishment |
-| ML-DSA-65, ML-DSA-87 | FIPS 204 | Approved | Every signature |
-| ECDSA P-384 with SHA-384 | FIPS 186-5 | Approved | Second half of composite signatures |
-| ECDH P-384 | SP 800-56A | Approved | Second half of the NIST hybrid |
+| ML-KEM-512, ML-KEM-768, ML-KEM-1024 | FIPS 203 | Approved | Key establishment |
+| ML-DSA-44, ML-DSA-65, ML-DSA-87 | FIPS 204 | Approved | Every signature |
+| ECDSA P-256 (SHA-256), P-384 (SHA-384), P-521 (SHA-512) | FIPS 186-5 | Approved | Classical half of composite signatures |
+| Ed25519 | FIPS 186-5 (EdDSA) | Approved | Classical half of composite signatures |
+| ECDH P-256, P-384, P-521 | SP 800-56A | Approved | Classical half of the NIST hybrids |
 | X25519 | RFC 7748 | Not approved for key agreement | Second half of the X-Wing style hybrid only |
 | AES-256-GCM | SP 800-38D | Approved | Body and data key wrap |
 | SHA-384, SHA3-256 | FIPS 180-4, FIPS 202 | Approved | Digests, commitments, fingerprints, X-Wing style combiner |
 | HMAC-SHA-384, HMAC-SHA-512 | FIPS 198-1 | Approved | Replay journal, key tree |
 | HKDF-SHA-384 | SP 800-56C | Approved | KEK, P-384 hybrid combiner |
 | DRBG | SP 800-90A | Approved | All randomness (`aws_lc_rs::rand`) |
+
+## Approved algorithms not offered, and why
+
+| Algorithm | Reason |
+|---|---|
+| SLH-DSA (FIPS 205) | Not exposed for signing by `aws-lc-rs` 1.20 |
+| LMS, XMSS (SP 800-208) | Stateful; not exposed by `aws-lc-rs` 1.20 |
+| FN-DSA (draft FIPS 206), HQC | Not final standards and not in the AWS-LC FIPS module |
+| AES-128, AES-192 | AES-256 is kept for a quantum security margin |
 
 ## Notes
 
