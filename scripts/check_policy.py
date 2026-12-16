@@ -80,7 +80,12 @@ def main(argv) -> int:
             if re.search(r"(?m)^\[lints\]", manifest):
                 problems.append(f"{crate.name}: must not inherit the unsafe_code lint")
             continue
-        if not re.search(r"(?m)^\[lints\]\s*\nworkspace = true", manifest):
+        standalone = re.search(r"(?m)^\[workspace\]\s*$", manifest)
+        if standalone:
+            # A crate outside the workspace (own lock file) carries its own lint table.
+            if not re.search(r'(?m)^\[lints\.rust\]\s*\nunsafe_code = "forbid"', manifest):
+                problems.append(f"{crate.name}: standalone Cargo.toml needs [lints.rust] unsafe_code = \"forbid\"")
+        elif not re.search(r"(?m)^\[lints\]\s*\nworkspace = true", manifest):
             problems.append(f"{crate.name}: Cargo.toml needs [lints] workspace = true")
         if not re.search(r"(?m)^#!\[forbid\(unsafe_code\)\]", src):
             problems.append(f"{entry.relative_to(ROOT)}: missing #![forbid(unsafe_code)]")

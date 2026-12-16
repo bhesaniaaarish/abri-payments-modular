@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Aarish Bhesania
+#
+# abri-payments-modular: build the AWS-LC FIPS module, then test, lint, document and run the
+# examples offline from the crate's own vendor directory.
+
+name: payments
+
+on:
+  push:
+    branches: [main]
+    paths: ["crates/abri-payments-modular/**", ".github/workflows/payments.yml"]
+  pull_request:
+    paths: ["crates/abri-payments-modular/**", ".github/workflows/payments.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: payments-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  test:
+    name: FIPS build, tests, lints, docs, examples
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: crates/abri-payments-modular
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - name: Build tools for the FIPS module
+        run: cmake --version && go version && perl -v | head -2 && clang --version | head -1
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            crates/abri-payments-modular/vendor
+            crates/abri-payments-modular/target
+          key: payments-${{ hashFiles('crates/abri-payments-modular/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: payments-${{ hashFiles('crates/abri-payments-modular/Cargo.lock') }}-
+      - name: Vendor dependencies (pinned by Cargo.lock)
+        run: ./scripts/vendor.sh
+      - name: Format
+        run: cargo fmt --check
+      - name: Tests (FIPS module)
+        run: cargo test --offline --locked
+      - name: Clippy
+        run: cargo clippy --offline --locked --all-targets -- -D warnings
+      - name: Docs
+        run: RUSTDOCFLAGS="-D warnings" cargo doc --offline --locked --no-deps
+      - name: Examples
+        run: |
+          cargo run --offline --locked --example quickstart
+          cargo run --offline --locked --example break_and_fallback
+      - name: Benchmark (one pass, for the record)
+        run: cargo bench --offline --locked --bench throughput

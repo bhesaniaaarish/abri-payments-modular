@@ -17,6 +17,14 @@
   <a href="https://github.com/bhesaniaaarish/abri/blob/main/VERIFY.md"><b>Verify a release</b></a>
 </p>
 
+> **This repository is `abri-payments-modular`**, a fork of Abri by Aarish Bhesania that adds
+> [`crates/abri-payments-modular`](crates/abri-payments-modular): post-quantum payment messaging
+> between banks, a central switch and third-party token issuers, on the FIPS 140-3 validated
+> AWS-LC module. Start with its [README](crates/abri-payments-modular/README.md),
+> [developer guide](crates/abri-payments-modular/docs/DEVELOPER-GUIDE.md) and
+> [white paper](crates/abri-payments-modular/docs/WHITEPAPER.md). The Abri workspace below is
+> unchanged from Abri 0.2.0.
+
 # Abri
 
 **Encryption that survives quantum and AI attacks.** Designed and built by [Aarish Bhesania](https://github.com/bhesaniaaarish).

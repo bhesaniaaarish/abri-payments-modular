@@ -1,0 +1,578 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Aarish Bhesania
+
+//! The parties: the SDK at the sending bank, the central switch, the receiving bank.
+//!
+//! ```text
+//!  issuer ──tokens──▶ SDK (bank A) ──envelope──▶ central switch ──envelope──▶ bank B
+//!                     author + seal              route: re-wrap the data key
+//!                                                translate: open, verify, re-seal
+//! ```
+
+use crate::agility::{AlgorithmPolicy, Profile};
+use crate::envelope::{
+    assemble, author_tbs, check_commit, content_digest, hop_tbs, new_inner, new_msg_id, open_body,
+    seal_body, unwrap_dek, wrap_dek, Envelope, Header, Hop, Message, AUTHOR_CONTEXT, HOP_CONTEXT,
+    MAX_TOKENS, SENDER_CONTEXT,
+};
+use crate::error::{Error, Result};
+use crate::replay::{replay_key, ReplayStore};
+use crate::suite::{KemSecretKey, SigningKey, KEY_LEN};
+use crate::trust::{Certificate, Role, TrustStore};
+use crate::wire::check_id;
+use zeroize::Zeroizing;
+
+/// Default tolerance for clock difference between parties, in seconds.
+pub const DEFAULT_SKEW: u64 = 300;
+/// Default longest lifetime of a message, in seconds.
+pub const DEFAULT_MAX_TTL: u64 = 24 * 3600;
+
+/// A certified key set of a party for one profile.
+#[derive(Debug)]
+pub struct Credential {
+    cert: Certificate,
+    sig: SigningKey,
+    kem: Option<KemSecretKey>,
+}
+
+impl Credential {
+    /// Binds a certificate to its secret keys.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Argument`] when a secret key does not match the certificate.
+    pub fn new(cert: Certificate, sig: SigningKey, kem: Option<KemSecretKey>) -> Result<Self> {
+        if sig.public() != cert.sig_key() {
+            return Err(Error::Argument(
+                "signing key does not match the certificate",
+            ));
+        }
+        if kem.as_ref().map(|k| k.public()) != cert.kem_key() {
+            return Err(Error::Argument(
+                "key establishment key does not match the certificate",
+            ));
+        }
+        Ok(Self { cert, sig, kem })
+    }
+
+    /// The certificate.
+    pub fn certificate(&self) -> &Certificate {
+        &self.cert
+    }
+
+    /// Releases the signing key (for an issuer, whose certified key signs delegations).
+    pub fn into_signing_key(self) -> SigningKey {
+        self.sig
+    }
+}
+
+/// Shared state of every party.
+pub struct Party {
+    id: String,
+    role: Role,
+    creds: Vec<Credential>,
+    /// What this party trusts.
+    pub trust: TrustStore,
+    /// Which algorithms this party uses and accepts.
+    pub policy: AlgorithmPolicy,
+    replay: Box<dyn ReplayStore>,
+    skew: u64,
+    max_ttl: u64,
+}
+
+impl core::fmt::Debug for Party {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Party")
+            .field("id", &self.id)
+            .field("role", &self.role)
+            .field("credentials", &self.creds.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// What a verified message carries.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Opened {
+    /// The header as sent.
+    pub header: Header,
+    /// The message, with every issuer token verified.
+    pub message: Message,
+    /// The content digest of the envelope that was opened.
+    pub digest: [u8; 48],
+}
+
+/// Everything a full open recovers, for the switch to re-seal.
+struct FullOpen {
+    opened: Opened,
+    dek: Zeroizing<[u8; KEY_LEN]>,
+    message_bytes: Vec<u8>,
+    author_sig: Vec<u8>,
+    author_key: [u8; 32],
+}
+
+/// What route mode checked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Routed {
+    /// The envelope for the next hop.
+    pub envelope: Envelope,
+    /// The final destination.
+    pub destination: String,
+}
+
+impl Party {
+    /// A party `id` in `role` with its credentials (one per profile), trust store, policy and
+    /// replay store.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Argument`] for a bad identifier, no credentials, or a credential whose
+    /// certificate names another subject or role.
+    pub fn new(
+        id: &str,
+        role: Role,
+        creds: Vec<Credential>,
+        trust: TrustStore,
+        policy: AlgorithmPolicy,
+        replay: Box<dyn ReplayStore>,
+    ) -> Result<Self> {
+        check_id(id.as_bytes())?;
+        if creds.is_empty() {
+            return Err(Error::Argument("a party needs a credential"));
+        }
+        if creds
+            .iter()
+            .any(|c| c.cert.subject() != id || c.cert.role() != role)
+        {
+            return Err(Error::Argument("credential for another subject or role"));
+        }
+        Ok(Self {
+            id: id.to_owned(),
+            role,
+            creds,
+            trust,
+            policy,
+            replay,
+            skew: DEFAULT_SKEW,
+            max_ttl: DEFAULT_MAX_TTL,
+        })
+    }
+
+    /// Sets the clock tolerance and the longest lifetime.
+    pub fn with_limits(mut self, skew: u64, max_ttl: u64) -> Self {
+        self.skew = skew;
+        self.max_ttl = max_ttl;
+        self
+    }
+
+    /// The party identifier.
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// The profile this party seals with now.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Policy`] when every profile is broken.
+    pub fn active_profile(&self) -> Result<Profile> {
+        self.policy.active()
+    }
+
+    /// Picks one profile for the next hop: the first in preference order for which this party
+    /// holds a valid credential with its signature suite and the recipient holds a valid
+    /// certificate with its KEM suite. Pairing both choices on one profile keeps the signature
+    /// and key establishment suites in step with what the recipient was certified for.
+    fn choose(&self, id: &str, role: Role, now: u64) -> Result<(&Credential, Certificate)> {
+        let certs = self.trust.valid(id, role, now);
+        for p in self.policy.preference() {
+            let own = self.creds.iter().find(|c| {
+                let (a, b) = c.cert.validity();
+                c.cert.sig_key().suite() == p.sig && a <= now && now < b
+            });
+            let theirs = certs
+                .iter()
+                .find(|c| c.kem_key().is_some_and(|k| k.suite() == p.kem));
+            if let (Some(o), Some(t)) = (own, theirs) {
+                return Ok((o, (*t).clone()));
+            }
+        }
+        Err(Error::Policy("no usable profile shared with the next hop"))
+    }
+
+    fn sign_and_wrap(
+        &self,
+        header: Header,
+        body: Vec<u8>,
+        dek: &[u8; KEY_LEN],
+        signer: &Credential,
+        next: &Certificate,
+    ) -> Result<Envelope> {
+        let header_bytes = header.to_bytes();
+        let digest = content_digest(&header_bytes, &body);
+        let sender_sig = if header.sender == self.id {
+            signer.sig.sign(SENDER_CONTEXT, &digest)?
+        } else {
+            return Err(Error::Argument("sender must be this party"));
+        };
+        self.finish(header, header_bytes, body, sender_sig, dek, signer, next)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn finish(
+        &self,
+        header: Header,
+        header_bytes: Vec<u8>,
+        body: Vec<u8>,
+        sender_sig: Vec<u8>,
+        dek: &[u8; KEY_LEN],
+        signer: &Credential,
+        next: &Certificate,
+    ) -> Result<Envelope> {
+        let digest = content_digest(&header_bytes, &body);
+        let key = next
+            .kem_key()
+            .ok_or(Error::Trust("recipient has no key establishment key"))?;
+        let wrap = wrap_dek(&digest, next.subject(), key, dek)?;
+        let fp = signer.sig.public().fingerprint();
+        let hop_sig = signer
+            .sig
+            .sign(HOP_CONTEXT, &hop_tbs(&digest, &wrap, &self.id, &fp))?;
+        Ok(assemble(
+            header,
+            header_bytes,
+            body,
+            sender_sig,
+            wrap,
+            Hop {
+                signer: self.id.clone(),
+                signer_key: fp,
+                signature: hop_sig,
+            },
+        ))
+    }
+
+    fn check_tokens(&self, m: &Message, now: u64) -> Result<()> {
+        if m.tokens.len() > MAX_TOKENS {
+            return Err(Error::Argument("too many tokens"));
+        }
+        for t in &m.tokens {
+            t.verify(&self.trust, now)?;
+        }
+        Ok(())
+    }
+
+    /// Verifies the outer layers and unwraps the data key. Shared by every receiving mode.
+    fn unwrap(&self, env: &Envelope, now: u64) -> Result<(Zeroizing<[u8; KEY_LEN]>, [u8; 48])> {
+        let h = &env.header;
+        if h.created_at > now.saturating_add(self.skew) {
+            return Err(Error::Trust("message from the future"));
+        }
+        if now >= h.expires_at {
+            return Err(Error::Trust("message expired"));
+        }
+        if h.expires_at.saturating_sub(h.created_at) > self.max_ttl {
+            return Err(Error::Trust("message lifetime above the limit"));
+        }
+        if env.wrap.recipient != self.id {
+            return Err(Error::Trust("wrapped for another party"));
+        }
+        let digest = env.content_digest();
+        // Sender: the author SDK itself, or a switch that translated.
+        let sender_role = if h.sender == h.author {
+            Role::Sdk
+        } else {
+            Role::Switch
+        };
+        if h.sender != h.author && h.prior.is_none() {
+            return Err(Error::Trust("a switch-sealed body must name its prior"));
+        }
+        let sender = self.trust.verify_by(
+            &h.sender,
+            sender_role,
+            &h.sender_key,
+            now,
+            SENDER_CONTEXT,
+            &digest,
+            &env.sender_sig,
+        )?;
+        // Hop: whoever wrapped the data key, the sender or a switch.
+        let hop_role = if env.hop.signer == h.sender {
+            sender_role
+        } else {
+            Role::Switch
+        };
+        let hop = self.trust.verify_by(
+            &env.hop.signer,
+            hop_role,
+            &env.hop.signer_key,
+            now,
+            HOP_CONTEXT,
+            &env.hop_tbs(),
+            &env.hop.signature,
+        )?;
+        self.policy.accept(env.wrap.kem, sender.sig_key().suite())?;
+        self.policy.accept_sig(hop.sig_key().suite())?;
+        let cred = self
+            .creds
+            .iter()
+            .find(|c| {
+                c.kem.as_ref().is_some_and(|k| {
+                    crate::envelope::kem_fingerprint(k.public()) == env.wrap.recipient_key
+                })
+            })
+            .ok_or(Error::Trust("no credential for the wrapped key"))?;
+        let kem = cred
+            .kem
+            .as_ref()
+            .ok_or(Error::Trust("no key establishment key"))?;
+        let dek = unwrap_dek(&digest, &env.wrap, kem)?;
+        check_commit(&env.body, &dek)?;
+        Ok((dek, digest))
+    }
+
+    /// Full open: outer layers, body, author signature, issuer tokens. No replay record.
+    fn open_inner(&self, env: &Envelope, now: u64) -> Result<FullOpen> {
+        let (dek, digest) = self.unwrap(env, now)?;
+        let inner = open_body(&env.header_bytes, &env.body, &dek)?;
+        let h = &env.header;
+        let author = self.trust.verify_by(
+            &h.author,
+            Role::Sdk,
+            &inner.author_key,
+            now,
+            AUTHOR_CONTEXT,
+            &author_tbs(h, &inner.author_key, &inner.message),
+            &inner.author_sig,
+        )?;
+        self.policy.accept_sig(author.sig_key().suite())?;
+        let message = Message::from_bytes(&inner.message)?;
+        self.check_tokens(&message, now)?;
+        Ok(FullOpen {
+            opened: Opened {
+                header: h.clone(),
+                message,
+                digest,
+            },
+            dek,
+            message_bytes: inner.message,
+            author_sig: inner.author_sig,
+            author_key: inner.author_key,
+        })
+    }
+
+    fn record(&mut self, h: &Header, now: u64) -> Result<()> {
+        self.replay
+            .check_and_insert(replay_key(&h.author, &h.msg_id), h.expires_at, now)
+    }
+}
+
+/// The SDK at a sending bank: checks issuer tokens, authors and seals messages to the switch.
+#[derive(Debug)]
+pub struct Sdk {
+    party: Party,
+    switch: String,
+}
+
+impl Sdk {
+    /// An SDK that sends through the switch `switch`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Argument`] when the party is not in [`Role::Sdk`].
+    pub fn new(party: Party, switch: &str) -> Result<Self> {
+        if party.role != Role::Sdk {
+            return Err(Error::Argument("an SDK party needs the SDK role"));
+        }
+        check_id(switch.as_bytes())?;
+        Ok(Self {
+            party,
+            switch: switch.to_owned(),
+        })
+    }
+
+    /// The party state (trust store, policy).
+    pub fn party(&mut self) -> &mut Party {
+        &mut self.party
+    }
+
+    /// Verifies every token, signs the message as author for `destination`, seals it, and
+    /// wraps the data key to the switch.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Trust`] or [`Error::Verify`] for a bad token; [`Error::Policy`] when no usable
+    /// suite is shared with the switch; [`Error::Argument`] for a bad lifetime.
+    pub fn seal(
+        &self,
+        destination: &str,
+        kind: u16,
+        message: &Message,
+        now: u64,
+        ttl: u64,
+    ) -> Result<Envelope> {
+        let p = &self.party;
+        check_id(destination.as_bytes())?;
+        if ttl == 0 || ttl > p.max_ttl {
+            return Err(Error::Argument("lifetime outside 1 second to the limit"));
+        }
+        p.check_tokens(message, now)?;
+        let (signer, next) = p.choose(&self.switch, Role::Switch, now)?;
+        let fp = signer.sig.public().fingerprint();
+        let header = Header {
+            msg_id: new_msg_id()?,
+            created_at: now,
+            expires_at: now + ttl,
+            kind,
+            author: p.id.clone(),
+            destination: destination.to_owned(),
+            sender: p.id.clone(),
+            sender_key: fp,
+            prior: None,
+        };
+        let msg = message.to_bytes();
+        let author_sig = signer
+            .sig
+            .sign(AUTHOR_CONTEXT, &author_tbs(&header, &fp, &msg))?;
+        let (body, dek) = seal_body(&header.to_bytes(), &new_inner(fp, msg, author_sig))?;
+        p.sign_and_wrap(header, body, &dek, signer, &next)
+    }
+}
+
+/// How the switch handles a message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SwitchMode {
+    /// Simple routing: verify the sender and hop, unwrap the data key, re-wrap it to the
+    /// destination bank. The body and the author's sender signature pass through unchanged.
+    Route,
+    /// Route after a full inspection: also decrypt, verify the author and every issuer token.
+    InspectRoute,
+    /// Translate: decrypt, verify the author and every issuer token, then re-seal under a new
+    /// data key and the switch's own sender signature (the author signature stays inside).
+    Translate,
+}
+
+/// The central switch.
+#[derive(Debug)]
+pub struct Switch {
+    party: Party,
+}
+
+impl Switch {
+    /// A switch.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Argument`] when the party is not in [`Role::Switch`].
+    pub fn new(party: Party) -> Result<Self> {
+        if party.role != Role::Switch {
+            return Err(Error::Argument("a switch party needs the switch role"));
+        }
+        Ok(Self { party })
+    }
+
+    /// The party state (trust store, policy).
+    pub fn party(&mut self) -> &mut Party {
+        &mut self.party
+    }
+
+    /// Forwards an inbound envelope to its destination bank in the given mode.
+    ///
+    /// # Errors
+    ///
+    /// Any verification error; [`Error::Replayed`] for a repeated message.
+    pub fn forward(&mut self, env: &Envelope, mode: SwitchMode, now: u64) -> Result<Routed> {
+        let p = &self.party;
+        if env.header.sender != env.header.author {
+            return Err(Error::Trust(
+                "the switch accepts only author-sealed messages",
+            ));
+        }
+        let (signer, next) = p.choose(&env.header.destination, Role::Bank, now)?;
+        let out = match mode {
+            SwitchMode::Route | SwitchMode::InspectRoute => {
+                let dek = if mode == SwitchMode::Route {
+                    p.unwrap(env, now)?.0
+                } else {
+                    p.open_inner(env, now)?.dek
+                };
+                p.finish(
+                    env.header.clone(),
+                    env.header_bytes.clone(),
+                    env.body.clone(),
+                    env.sender_sig.clone(),
+                    &dek,
+                    signer,
+                    &next,
+                )?
+            }
+            SwitchMode::Translate => {
+                let FullOpen {
+                    opened,
+                    message_bytes: msg,
+                    author_sig,
+                    author_key,
+                    ..
+                } = p.open_inner(env, now)?;
+                let header = Header {
+                    sender: p.id.clone(),
+                    sender_key: signer.sig.public().fingerprint(),
+                    prior: Some(opened.digest),
+                    ..opened.header
+                };
+                let (body, dek) =
+                    seal_body(&header.to_bytes(), &new_inner(author_key, msg, author_sig))?;
+                p.sign_and_wrap(header, body, &dek, signer, &next)?
+            }
+        };
+        self.party.record(&env.header, now)?;
+        Ok(Routed {
+            destination: env.header.destination.clone(),
+            envelope: out,
+        })
+    }
+}
+
+/// A receiving bank.
+#[derive(Debug)]
+pub struct Bank {
+    party: Party,
+}
+
+impl Bank {
+    /// A bank endpoint.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Argument`] when the party is not in [`Role::Bank`].
+    pub fn new(party: Party) -> Result<Self> {
+        if party.role != Role::Bank {
+            return Err(Error::Argument("a bank party needs the bank role"));
+        }
+        Ok(Self { party })
+    }
+
+    /// The party state (trust store, policy).
+    pub fn party(&mut self) -> &mut Party {
+        &mut self.party
+    }
+
+    /// Opens a message addressed to this bank: every signature, every token, and the replay
+    /// record. A message reaches a bank only through a switch, so the hop must be a switch.
+    ///
+    /// # Errors
+    ///
+    /// Any verification error; [`Error::Replayed`] for a repeated message.
+    pub fn open(&mut self, env: &Envelope, now: u64) -> Result<Opened> {
+        if env.header.destination != self.party.id {
+            return Err(Error::Trust("message for another destination"));
+        }
+        if env.hop.signer == env.header.author {
+            return Err(Error::Trust(
+                "a bank accepts messages only through a switch",
+            ));
+        }
+        let opened = self.party.open_inner(env, now)?.opened;
+        self.party.record(&env.header, now)?;
+        Ok(opened)
+    }
+}

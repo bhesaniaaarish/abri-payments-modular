@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Aarish Bhesania
+
+[package]
+name = "abri-payments-modular"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.91"
+license = "Apache-2.0"
+authors = ["Aarish Bhesania"]
+description = "Modular post-quantum payment messaging on FIPS-validated cryptography: issuer, SDK, central switch, routing and re-encryption, with algorithm agility."
+publish = false
+
+# Built outside the Abri workspace: its own lock file, and the FIPS build of AWS-LC.
+[workspace]
+
+[features]
+default = ["fips"]
+# The AWS-LC FIPS module (aws-lc-fips-sys). Needs CMake, Go, Perl and a C compiler at build time.
+# `Runtime::new(Mode::RequireFips)` refuses to start unless the module reports FIPS mode.
+fips = ["aws-lc-rs/fips"]
+# The non-FIPS build of AWS-LC, for platforms where the FIPS module does not build. The same
+# algorithms run; nothing claims validation.
+non-fips = ["aws-lc-rs/non-fips"]
+
+[dependencies]
+aws-lc-rs = { version = "=1.20.0", default-features = false, features = ["alloc"] }
+zeroize = { version = "1", features = ["derive"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "deny"
+
+[[bench]]
+name = "throughput"
+harness = false

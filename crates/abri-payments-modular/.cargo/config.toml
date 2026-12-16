@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Aarish Bhesania
+# This crate builds from its own vendor directory, filled by scripts/vendor.sh (the AWS-LC
+# FIPS sources are too large to commit). The Abri workspace keeps its committed vendor tree.
+[source.vendored-sources]
+directory = "vendor"
