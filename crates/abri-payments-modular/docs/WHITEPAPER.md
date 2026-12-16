@@ -22,7 +22,22 @@ Five kinds of participant take part.
 
 A message goes from the SDK at party A, through the switch, to party B. Party A never sends to party B directly, and party B accepts a message only if a switch handled it.
 
-## 2. Goals
+## 2. Design principles
+
+1. **No single algorithm decides security.** Hybrid suites pair a post-quantum algorithm with an elliptic-curve one. Confidentiality holds while either key establishment holds; unforgeability holds while either signature holds.
+2. **Approved cryptography from a validated module.** Every primitive is called from AWS-LC in FIPS mode. The crate adds only combiners and a key tree built from approved hashes, HMAC and HKDF. X25519 is the one non-approved algorithm and appears only inside a hybrid.
+3. **One source of trust, separated by role.** One offline root key. A certificate names a role (token issuer, SDK, switch, party), and every check asks for a specific role, so a key certified for one job cannot act in another.
+4. **Authorship survives every hop.** The author signature sits inside the encryption and binds the destination. Routing and translation never touch it, so party B verifies party A end to end and nobody can redirect a message.
+5. **Least knowledge at the switch.** Route mode gives the switch the data key but not the payment. Inspection and translation are explicit modes, chosen per deployment, never a side effect.
+6. **Agility by signed statement, never by rumour.** Algorithms are retired only by a notice signed by the root, sequenced and cumulative. A notice cannot restore a broken algorithm, roll back, or retire the root's own suite.
+7. **Fail closed.** When no configured profile is intact, a participant stops and reports it. It never falls back to an algorithm it has just declared broken, and every refusal is a distinct error class.
+8. **Every byte bound to its purpose.** Every signature, key derivation and digest carries a versioned context label. A signature made for one purpose cannot verify for another; a wrap cannot move to another envelope or recipient.
+9. **Strict parsing.** Decoders refuse truncation, oversized fields, unknown codes and trailing bytes; headers must re-encode byte for byte. Errors are fixed strings that never echo secret or attacker bytes.
+10. **Once only, durably.** A message is accepted once per hop until it expires. The file journal is chained under HMAC and synced to disk before acceptance, so a crash cannot forget what was accepted.
+11. **Secrets wiped, unsafe code forbidden.** Data keys, key encryption keys, shared secrets and seeds are wiped on drop. Long-term keys stay inside AWS-LC objects. `unsafe_code` is forbidden in the crate.
+12. **Generic by design.** The payload is opaque bytes and tokens are opaque claims. Any message kind, scheme or rail can ride on it without the crate knowing its format.
+
+## 3. Goals
 
 1. **Confidentiality.** Only the switch and the destination party can read a message, under a key establishment that resists a quantum adversary.
 2. **Authorship.** Party B can prove that the SDK of party A authored the exact message, for this destination, in this window, even after translation by the switch.
@@ -32,7 +47,7 @@ A message goes from the SDK at party A, through the switch, to party B. Party A 
 6. **Agility.** The scheme names a primary algorithm profile and fallbacks; a root notice moves every party to a fallback without new software.
 7. **Validated primitives.** Every approved algorithm comes from a validated module; anything else is named and isolated.
 
-## 3. Algorithms
+## 4. Algorithms
 
 | Function | Algorithms | Source |
 |---|---|---|
@@ -60,7 +75,7 @@ A hybrid key establishment stays confidential while either component holds; a co
 
 The X25519 hybrid follows the X-Wing construction: SHA3-256 over the ML-KEM shared secret, the X25519 shared secret, the X25519 ephemeral key and the recipient's X25519 key. It uses its own label, so it does not interoperate with the IETF X-Wing draft. The ECDH hybrids (P-256, P-384, P-521) concatenate both secrets as the input of HKDF-SHA-384 (SP 800-56C two-step), with both ciphertexts and the static key in the context.
 
-## 4. The envelope
+## 5. The envelope
 
 ```text
 header   version, msg_id, created_at, expires_at, kind, author, destination,
@@ -82,7 +97,7 @@ hop      signer, signer key fingerprint, signature over (content digest, wrap)
 
 **Data key wrap.** The key encryption key is HKDF-SHA-384 of the KEM shared secret, with the content digest, the recipient identifier and a digest of the KEM ciphertext in the context. A wrap cannot be moved to another envelope or another recipient.
 
-## 5. Switch modes
+## 6. Switch modes
 
 | Mode | Switch reads the body | Switch checks tokens | Body changes | Sender signature |
 |---|---|---|---|---|
@@ -92,11 +107,11 @@ hop      signer, signer key fingerprint, signature over (content digest, wrap)
 
 Route is the cheapest: one decapsulation and one encapsulation. Translate lets the switch move a message between profiles (for example from a hybrid party to a pure post-quantum party) and give party B a sender it already trusts. In every mode the switch verifies the SDK's sender and hop signatures before it touches the data key, and party B verifies the author signature.
 
-## 6. Source of trust
+## 7. Source of trust
 
 One root key, kept offline, signs certificates that bind an identifier and a role (issuer, SDK, switch, party) to keys and a window. Parties pin the root key out of band. A revocation list signed by the root withdraws serials; a newer sequence number replaces an older list and an older list is refused. Issuers do not sign tokens with their certified key: they delegate short-lived token keys derived from one seed along BIP-44 style paths, so a token key compromise is bounded by its delegation window, and revoking the issuer certificate cuts every token at once. See [TRUST-MODEL.md](TRUST-MODEL.md).
 
-## 7. Algorithm agility
+## 8. Algorithm agility
 
 Each party lists profiles in order of preference. The trust root publishes a break notice: a sequence number, an effective time and the set of broken primitives, signed by the root. On a notice, a party:
 
@@ -109,11 +124,11 @@ Inbound messages are accepted while each of their suites keeps one intact compon
 
 The root key itself should use a composite suite (ML-DSA-87 with ECDSA P-384), so a single algorithm break cannot be used to forge a notice.
 
-## 8. Replay
+## 9. Replay
 
 Each hop records SHA-384 of (author, message identifier) until the message expires. The file store is an append-only journal; each entry is chained under HMAC-SHA-384 with a key only the party holds, and an entry is synced to disk before the message is accepted. A journal that was edited, truncated mid-entry or written with another key is refused at load. A journal rolled back to an older, internally consistent copy is detected by comparing the head tag with one kept elsewhere. One process owns a journal at a time.
 
-## 9. Security argument, in outline
+## 10. Security argument, in outline
 
 - **Confidentiality** reduces to the IND-CCA security of the key establishment suite (for a hybrid, of either component through the combiner), HKDF as a PRF, and AES-256-GCM.
 - **Author unforgeability** reduces to the EUF-CMA security of the author's signature suite (for a composite, of either component). The author signature binds the destination, so redirection is a forgery.
@@ -121,7 +136,7 @@ Each hop records SHA-384 of (author, message identifier) until the message expir
 - **Wrap binding** follows from the hop signature and from the content digest and recipient in the KEK derivation and the wrap's associated data.
 - **Token provenance** reduces to the signatures on the certificate, the delegation and the token.
 
-## 10. Limits
+## 11. Limits
 
 - A switch in any mode learns the data key, and in inspect and translate modes the content. The design trusts the switch with confidentiality; it does not trust it with authorship or destination.
 - Route mode does not let the switch check tokens; party B checks them at open.
@@ -131,6 +146,6 @@ Each hop records SHA-384 of (author, message identifier) until the message expir
 - The sandbox generates keys in memory. Production keys belong in hardware or a key store with export controls; the crate takes keys as values.
 - This is version 0.1.0 and has not had an external audit.
 
-## 11. Measured cost
+## 12. Measured cost
 
 See [BENCHMARKS.md](BENCHMARKS.md). On one core of a shared cloud machine, each step of the flow (seal, route, translate, open) takes between about 0.4 and 3.5 milliseconds per message depending on the profile, so one core handles several hundred to a few thousand messages a second per step. Post-quantum signatures dominate both time and size: an envelope without tokens is 9 to 17 kilobytes (three post-quantum signatures), and each issuer token adds about 10 kilobytes (its delegation, key and two signatures).

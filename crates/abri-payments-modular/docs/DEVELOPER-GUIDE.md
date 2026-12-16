@@ -135,4 +135,4 @@ Rotate `day_index` every window; keep the master seed offline.
 - Keep clocks synchronised; the default skew is 300 seconds.
 - Hold private keys in a key store; the sandbox is for tests only.
 - Rehearse a break notice and a revocation in staging.
-- Read the limits in [WHITEPAPER.md](WHITEPAPER.md) section 10.
+- Read the limits in [WHITEPAPER.md](WHITEPAPER.md) section 11.

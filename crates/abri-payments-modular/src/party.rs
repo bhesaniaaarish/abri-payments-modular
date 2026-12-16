@@ -257,6 +257,10 @@ impl Participant {
         }
         for t in &m.tokens {
             t.verify(&self.trust, now)?;
+            // A token signed under a retired suite is refused like any other signature.
+            for suite in t.suites(&self.trust, now)? {
+                self.policy.accept_sig(suite)?;
+            }
         }
         Ok(())
     }

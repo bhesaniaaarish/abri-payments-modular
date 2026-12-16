@@ -49,6 +49,8 @@
 | [Description](crates/abri-payments-modular/docs/DESCRIPTION.md) | One page |
 | [White paper](crates/abri-payments-modular/docs/WHITEPAPER.md) | Design, security argument, limits |
 | [Trust model](crates/abri-payments-modular/docs/TRUST-MODEL.md) | The source of trust |
+| [Algorithm policy](crates/abri-payments-modular/docs/ALGORITHM-POLICY.md) | Profiles, break notices, break day |
+| [Explainer page](docs/payments/index.html) | One illustrated page covering all of it |
 | [Implementation](crates/abri-payments-modular/docs/IMPLEMENTATION.md) | Wire format and pipelines |
 | [Use cases and sample flows](crates/abri-payments-modular/docs/USE-CASES.md) | Every flow, step by step |
 | [Developer guide](crates/abri-payments-modular/docs/DEVELOPER-GUIDE.md) | From first build to production |

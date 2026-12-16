@@ -12,22 +12,10 @@
 
 name: ci
 
-# In this fork the Abri workspace is unchanged upstream code, so these checks run only when
-# its sources change; the payment crate has its own workflow (payments.yml).
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - "crates/abri-payments-modular/**"
-      - ".github/workflows/payments.yml"
-      - "*.md"
-      - "CITATION.cff"
   pull_request:
-    paths-ignore:
-      - "crates/abri-payments-modular/**"
-      - ".github/workflows/payments.yml"
-      - "*.md"
-      - "CITATION.cff"
 
 permissions:
   contents: read

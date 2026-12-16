@@ -354,3 +354,27 @@ fn every_named_profile_and_every_suite_works_end_to_end() {
         }
     }
 }
+
+#[test]
+fn a_token_under_a_retired_suite_is_refused() {
+    // Sandbox token keys are ML-DSA-65; issuer certificates are ML-DSA-87.
+    let mut n = net();
+    let m = message(&n);
+    let notice = BreakNotice::issue(&n.root, 1, NOW, BTreeSet::from([Primitive::MlDsa65])).unwrap();
+    let anchor = n.party_a.participant().trust.anchor().clone();
+    n.party_a
+        .participant()
+        .policy
+        .apply(&anchor, &notice)
+        .unwrap();
+    assert!(matches!(
+        n.party_a.seal(PARTY_B, PAYMENT, &m, NOW, 600),
+        Err(Error::Policy(_))
+    ));
+    // Without tokens the same party still seals under its fallback profile.
+    let bare = Message {
+        tokens: vec![],
+        payload: b"status".to_vec(),
+    };
+    n.party_a.seal(PARTY_B, PAYMENT, &bare, NOW, 600).unwrap();
+}

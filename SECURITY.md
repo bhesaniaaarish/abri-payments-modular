@@ -28,7 +28,7 @@ Out of scope: weaknesses in the underlying standardised algorithms themselves (r
 - The central switch learns the data key in every mode, and the content in inspect and translate modes. The design trusts the switch with confidentiality, not with authorship or destination.
 - One switch hop per message; one recipient per envelope.
 - Keys are passed as values; production keys belong in hardware or a key store.
-- Limits are listed in section 10 of `crates/abri-payments-modular/docs/WHITEPAPER.md`.
+- Limits are listed in section 11 of `crates/abri-payments-modular/docs/WHITEPAPER.md`.
 
 ### Abri workspace
 

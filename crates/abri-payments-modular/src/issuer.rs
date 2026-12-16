@@ -146,6 +146,21 @@ impl IssuedToken {
         self.expires_at
     }
 
+    /// The signature suites the chain rests on: the issuer's certified key and the token key.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Trust`] when no valid issuer certificate names the delegating key.
+    pub fn suites(&self, trust: &TrustStore, now: u64) -> Result<[SigSuite; 2]> {
+        let cert = trust.by_fingerprint(
+            &self.delegation.issuer,
+            Role::Issuer,
+            &self.delegation.issuer_key,
+            now,
+        )?;
+        Ok([cert.sig_key().suite(), self.delegation.key.suite()])
+    }
+
     /// Walks the chain root, issuer certificate, delegation, token, at `now`.
     ///
     /// # Errors

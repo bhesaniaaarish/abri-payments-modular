@@ -70,7 +70,7 @@ An issuer delegates one derived key per window (for example per day): `index` co
 
 ## Algorithm breaks
 
-When cryptanalysis breaks a primitive, the root publishes a break notice naming it. Each party verifies it, refuses rollbacks, and moves to its first intact profile. A notice that would break the root suite itself is refused: rotate the root first. See [WHITEPAPER.md](WHITEPAPER.md) section 7.
+When cryptanalysis breaks a primitive, the root publishes a break notice naming it. Each party verifies it, refuses rollbacks, and moves to its first intact profile. A notice that would break the root suite itself is refused: rotate the root first. See [WHITEPAPER.md](WHITEPAPER.md) section 8.
 
 ## Root ceremony, in outline
 
