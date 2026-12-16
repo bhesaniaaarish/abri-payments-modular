@@ -155,7 +155,7 @@ impl FileReplay {
             if raw.len() < 8 || &raw[..8] != JOURNAL_MAGIC || (raw.len() - 8) % ENTRY != 0 {
                 return Err(Error::Store("journal is malformed or truncated"));
             }
-            for e in raw[8..].chunks_exact(ENTRY) {
+            for e in raw[8..].as_chunks::<ENTRY>().0 {
                 let next = link(&mac, &tag, &e[..40]);
                 if !constant_eq(&next, &e[40..]) {
                     return Err(Error::Store("journal chain does not verify"));
