@@ -1,0 +1,75 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Aarish Bhesania
+# Publishes abri-payments-modular to crates.io. Runs only when started by hand from the Actions
+# tab. The package job (dry run) runs on any ref and holds no secret. The publish job runs only
+# for a payments-v* tag on main whose version matches the crate manifest, and only inside the
+# protected environment crates-io, which holds the only copy of CARGO_REGISTRY_TOKEN (an
+# environment secret). The environment is the security boundary: required reviewer, deployment
+# rule "tags matching payments-v*" only.
+name: payments-publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run only (package and verify, upload nothing)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package and verify (any ref, no secrets)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: crates/abri-payments-modular
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Resolve from crates.io (the vendored source replacements are for offline builds)
+        run: rm -f .cargo/config.toml ../../.cargo/config.toml
+      - name: Package and verify
+        run: cargo package --locked
+
+  publish:
+    name: Publish to crates.io
+    needs: package
+    if: github.ref_type == 'tag' && !inputs.dry_run
+    runs-on: ubuntu-latest
+    environment: crates-io
+    permissions:
+      contents: read
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: crates/abri-payments-modular
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: Tag must match the crate version and be on main
+        run: |
+          set -euo pipefail
+          manifest=$(python3 -I -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+          if [ "payments-v${manifest}" != "${GITHUB_REF_NAME}" ]; then
+            echo "tag ${GITHUB_REF_NAME} does not match crate version ${manifest}" >&2
+            exit 1
+          fi
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "${GITHUB_SHA}" FETCH_HEAD; then
+            echo "tag ${GITHUB_REF_NAME} (${GITHUB_SHA}) is not on main" >&2
+            exit 1
+          fi
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Resolve from crates.io (the vendored source replacements are for offline builds)
+        run: rm -f .cargo/config.toml ../../.cargo/config.toml
+      - name: Publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: cargo publish --locked

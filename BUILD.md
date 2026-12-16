@@ -18,6 +18,10 @@ cargo bench --offline --bench throughput
 
 The crate sits outside the Abri workspace (it is listed under `exclude`). Its `.cargo/config.toml` points the source replacement at its own `vendor/`, which is not committed because the AWS-LC FIPS sources are about 130 MB. The first build compiles the FIPS module and takes a few minutes. For development on a platform where the FIPS module does not build, use `--no-default-features --features non-fips`; `Runtime::new(Mode::RequireFips)` then refuses to start.
 
+### Publishing abri-payments-modular
+
+Publishing runs from the `payments-publish` workflow, started by hand. It packages and verifies the crate on any ref; it uploads only for a `payments-v<version>` tag on main, inside the protected `crates-io` environment that holds `CARGO_REGISTRY_TOKEN`.
+
 # Building the Abri workspace
 
 ## Prerequisites

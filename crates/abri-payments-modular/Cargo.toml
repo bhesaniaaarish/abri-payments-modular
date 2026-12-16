@@ -9,7 +9,13 @@ rust-version = "1.91"
 license = "Apache-2.0"
 authors = ["Aarish Bhesania"]
 description = "Modular post-quantum payment messaging on FIPS-validated cryptography: issuer, SDK, central switch, routing and re-encryption, with algorithm agility."
-publish = false
+repository = "https://github.com/bhesaniaaarish/abri-payments-modular"
+homepage = "https://github.com/bhesaniaaarish/abri-payments-modular"
+documentation = "https://docs.rs/abri-payments-modular"
+readme = "README.md"
+keywords = ["post-quantum", "ml-kem", "ml-dsa", "fips", "payments"]
+categories = ["cryptography", "finance"]
+include = ["src/**/*.rs", "tests/**/*.rs", "examples/**/*.rs", "benches/**/*.rs", "docs/*.md", "README.md", "CHANGELOG.md", "LICENSE"]
 
 # Built outside the Abri workspace: its own lock file, and the FIPS build of AWS-LC.
 [workspace]
@@ -34,3 +40,8 @@ missing_docs = "deny"
 [[bench]]
 name = "throughput"
 harness = false
+
+# docs.rs has no FIPS toolchain; the API is identical, so document the non-FIPS build.
+[package.metadata.docs.rs]
+no-default-features = true
+features = ["non-fips"]
