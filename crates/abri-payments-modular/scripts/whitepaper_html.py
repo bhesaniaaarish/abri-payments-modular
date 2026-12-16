@@ -42,6 +42,7 @@ page = f"""<!DOCTYPE html>
   <b>abri-payments-modular</b>
   <a href="index.html">White paper</a><a href="whitepaper.html">Full text</a>
   <a href="https://github.com/bhesaniaaarish/abri-payments-modular">Repository</a>
+  <a href="https://bhesaniaaarish.github.io/abri/whitepaper.html">Abri white paper</a><a href="https://github.com/bhesaniaaarish/abri">Abri</a>
 </div></nav>
 <div class="wrap"><article class="paper">
 <span class="kicker"><i></i>White paper, full text · version 0.1.0 · 16 December 2026</span>
@@ -53,7 +54,7 @@ page = f"""<!DOCTYPE html>
 <div class="glass pad callout cyan" style="margin-top:18px"><b>Illustrated white paper.</b> The <a href="index.html">illustrated white paper</a> shows the same design with diagrams: the message path, the envelope layout, the break-day timeline and the measured cost per profile. The design extends <a href="https://bhesaniaaarish.github.io/abri/whitepaper.html">the Abri white paper</a>.</div>
 {body}
 </article></div>
-<footer><div class="wrap">abri-payments-modular 0.1.0 white paper · a fork of Abri by Aarish Bhesania · Apache-2.0</div></footer>
+<footer><div class="wrap">abri-payments-modular 0.1.0 white paper · a fork of <a href="https://github.com/bhesaniaaarish/abri">Abri</a> by Aarish Bhesania (<a href="https://bhesaniaaarish.github.io/abri/whitepaper.html">Abri white paper</a>) · Apache-2.0</div></footer>
 </body>
 </html>
 """
