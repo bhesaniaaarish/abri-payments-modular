@@ -4,7 +4,7 @@
 **Author:** Aarish Bhesania
 **Licence:** Apache-2.0
 
-An illustrated companion with diagrams of the message path, the envelope, break day and the measured cost is in [`docs/payments/index.html`](../../../docs/payments/index.html); this white paper is also published as [`docs/payments/whitepaper.html`](../../../docs/payments/whitepaper.html).
+The illustrated white paper, with diagrams of the message path, the envelope, break day and the measured cost, is [`docs/payments/index.html`](../../../docs/payments/index.html); this full text is also published as [`docs/payments/whitepaper.html`](../../../docs/payments/whitepaper.html). The design extends [the Abri white paper](https://bhesaniaaarish.github.io/abri/whitepaper.html).
 
 ## Abstract
 

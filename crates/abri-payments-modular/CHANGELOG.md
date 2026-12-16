@@ -12,5 +12,5 @@ First release, by Aarish Bhesania.
 - Replay protection in memory or in an HMAC-chained journal.
 - AWS-LC FIPS module by default; start-up refusal outside FIPS mode.
 - Tokens and token issuer keys under a retired signature suite are refused.
-- Design principles in the white paper; algorithm policy document; illustrated explainer page.
+- Design principles in the white paper; algorithm policy document; illustrated white paper page and the white paper as HTML.
 - White paper, trust model, implementation notes, use cases, developer guide, benchmarks.

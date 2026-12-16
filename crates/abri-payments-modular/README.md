@@ -78,7 +78,7 @@ assert_eq!(opened.message, msg);
 | [White paper](docs/WHITEPAPER.md) | Design, security argument, limits |
 | [Trust model](docs/TRUST-MODEL.md) | The source of trust and every chain a verifier walks |
 | [Algorithm policy](docs/ALGORITHM-POLICY.md) | Profiles, break notices, break day, detection |
-| [Explainer page](https://github.com/bhesaniaaarish/abri-payments-modular/blob/main/docs/payments/index.html) | Everything above on one illustrated page |
+| [White paper, illustrated](https://github.com/bhesaniaaarish/abri-payments-modular/blob/main/docs/payments/index.html) | Everything above on one illustrated page |
 | [Implementation](docs/IMPLEMENTATION.md) | Wire format, key handling, deployment |
 | [Use cases and sample flows](docs/USE-CASES.md) | Every flow, step by step |
 | [Developer guide](docs/DEVELOPER-GUIDE.md) | From first build to production, by task |

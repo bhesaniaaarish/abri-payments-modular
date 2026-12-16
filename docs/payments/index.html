@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>abri-payments-modular: post-quantum payment messaging, explained</title>
-<meta name="claude:search" content="A long, dark glass-styled explainer page for an open-source Rust crate that carries payment messages from a sender through a central switch to a receiver with post-quantum cryptography. It covers design principles, the message flow, switch modes, envelope layout, every algorithm suite and profile, algorithm policy and break-day fallback, trust model, security limits, benchmarks, developer steps and error handling. A technical whitepaper-style landing page.">
+<title>abri-payments-modular white paper</title>
+<meta name="claude:search" content="A long, dark glass-styled illustrated white paper for an open-source Rust crate that carries payment messages from a sender through a central switch to a receiver with post-quantum cryptography. It covers design principles, the message flow, switch modes, envelope layout, every algorithm suite and profile, algorithm policy and break-day fallback, trust model, security limits, benchmarks, developer steps and error handling. A technical whitepaper-style landing page.">
 <meta name="description" content="How abri-payments-modular works: party A, the central switch, party B and token issuers, one source of trust, every NIST-approved post-quantum suite in AWS-LC FIPS, algorithm policy and automatic fallback.">
 <meta name="author" content="Aarish Bhesania">
 <!-- SPDX-License-Identifier: Apache-2.0 -->
@@ -113,7 +113,7 @@ footer{padding:50px 0 70px;color:var(--faint);font-size:14px;border-top:1px soli
 
 <nav class="top"><div class="wrap">
   <b>abri-payments-modular</b>
-  <a href="whitepaper.html">White paper</a>
+  <a href="whitepaper.html">Full text</a>
   <a href="#glance">Overview</a><a href="#principles">Principles</a><a href="#roles">Participants</a><a href="#flow">Flow</a>
   <a href="#modes">Switch modes</a><a href="#envelope">Envelope</a><a href="#algorithms">Algorithms</a><a href="#policy">Policy</a>
   <a href="#breakday">Break day</a><a href="#detect">Detection</a><a href="#trust">Trust</a><a href="#security">Security</a>
@@ -122,7 +122,7 @@ footer{padding:50px 0 70px;color:var(--faint);font-size:14px;border-top:1px soli
 
 <div class="wrap">
 <header class="hero">
-  <span class="kicker"><i></i>Version 0.1.0 · Apache-2.0 · AWS-LC FIPS 140-3</span>
+  <span class="kicker"><i></i>White paper · Version 0.1.0 · Apache-2.0 · AWS-LC FIPS 140-3</span>
   <h1>Payment messages that <span>survive quantum computers and broken algorithms</span></h1>
   <p class="lede">abri-payments-modular carries a payment from <b>party A</b> through a <b>central switch</b> to <b>party B</b>, with tokens from a <b>token issuer</b>. Every message is encrypted with post-quantum key establishment, signed three times, checked against one source of trust, and moved to a fallback algorithm by a single signed notice the day an algorithm breaks. Every primitive runs inside the FIPS 140-3 validated AWS-LC module.</p>
   <div class="meta">
@@ -132,12 +132,13 @@ footer{padding:50px 0 70px;color:var(--faint);font-size:14px;border-top:1px soli
   </div>
   <div class="glass doc-control">
     <div><small>Author</small><span>Aarish Bhesania</span></div>
+    <div><small>Document</small><span>White paper</span></div>
     <div><small>Project</small><span>Fork of Abri</span></div>
     <div><small>Version</small><span>0.1.0</span></div>
     <div><small>Date</small><span>16 December 2026</span></div>
     <div><small>Status</small><span>Reference implementation, not audited</span></div>
   </div>
-  <p style="margin-top:16px">Read the full design in the <a href="whitepaper.html"><b>white paper</b></a>.</p>
+  <p style="margin-top:16px">This is the illustrated white paper. The same design as continuous text, with the security argument, is in the <a href="whitepaper.html"><b>full text</b></a>. It extends <a href="https://bhesaniaaarish.github.io/abri/whitepaper.html">the Abri white paper</a>.</p>
 </header>
 
 <section id="glance">
@@ -584,7 +585,7 @@ participant.policy.<span class="f">apply</span>(&amp;anchor, &amp;<span class="t
 </section>
 
 <footer><div>
-  <b style="color:var(--ink)">abri-payments-modular 0.1.0</b> · a fork of Abri by Aarish Bhesania · Apache-2.0 ·
+  <b style="color:var(--ink)">abri-payments-modular 0.1.0 white paper</b> · a fork of Abri by Aarish Bhesania · Apache-2.0 ·
   <a href="https://github.com/bhesaniaaarish/abri-payments-modular">github.com/bhesaniaaarish/abri-payments-modular</a><br>
   Reference implementation for review. Not audited. The AWS-LC FIPS module is validated; this crate is not.
 </div></footer>
