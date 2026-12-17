@@ -2,9 +2,13 @@
 
 ## abri-payments-modular 0.1.0 (16 December 2026)
 
-First release of the fork. See [crates/abri-payments-modular/CHANGELOG.md](crates/abri-payments-modular/CHANGELOG.md). The Abri workspace below is upstream Abri 0.2.0 with one CI fix (fuzz dependencies are vendored on the runner).
+First release of the fork. See [crates/abri-payments-modular/CHANGELOG.md](crates/abri-payments-modular/CHANGELOG.md). The Abri workspace below is upstream Abri 0.2.0 with CI fixes only (fuzz dependencies are vendored on the runner; Miri is split into a per-push boundary job and a weekly abri-core job).
 
 # Abri changelog
+
+## Unreleased
+
+- CI: Miri now runs the abri-ffi boundary tests on every push (a few minutes) and the abri-core tests weekly. The previous single job could not finish inside the six-hour runner limit and could never run tests that generate ML-KEM keys, because the ML-KEM backend probes the CPU with inline assembly that Miri cannot execute.
 
 ## 0.2.0 (16 December 2026)
 
