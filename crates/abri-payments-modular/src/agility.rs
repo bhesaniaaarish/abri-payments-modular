@@ -16,6 +16,14 @@
 //! A notice is a statement by the root, so a party never acts on an unsigned rumour, and the
 //! root cannot be skipped: an attacker who breaks one algorithm cannot forge a notice unless
 //! it also breaks the root signature suite. Use a composite root suite for that reason.
+//!
+//! # The hop layer is its own axis
+//!
+//! The signature that binds a data-key wrap to the party that wrapped it (the hop signature) is
+//! consumed only by the next hop, never by a third party later. A deployment can therefore run
+//! it on a cheaper suite than the profiles use, with its own order of preference and its own
+//! fallback, by setting a [`HopPolicy`] with [`AlgorithmPolicy::with_hop`]. Without one the hop
+//! reuses the profile credential and any unretired suite is accepted, as in 0.1.0.
 
 use std::collections::BTreeSet;
 
@@ -104,6 +112,47 @@ impl Profile {
         s.extend(self.sig.primitives().iter().copied());
         s.insert(Primitive::Aes256Gcm);
         s
+    }
+}
+
+/// The signature suites a party signs and accepts on the hop layer, in order of preference.
+///
+/// The hop layer binds a data-key wrap to the party that wrapped it. It is checked by the next
+/// hop only, so a switch can sign hops with a cheaper suite than the profiles use without
+/// weakening the author or sender proofs, which stay third-party verifiable.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HopPolicy {
+    suites: Vec<SigSuite>,
+}
+
+impl HopPolicy {
+    /// A hop policy with `primary` first, then `fallbacks` in order.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Argument`] for a repeated suite.
+    pub fn new(primary: SigSuite, fallbacks: &[SigSuite]) -> Result<Self> {
+        let mut suites = vec![primary];
+        for f in fallbacks {
+            if suites.contains(f) {
+                return Err(Error::Argument("hop suite listed twice"));
+            }
+            suites.push(*f);
+        }
+        Ok(Self { suites })
+    }
+
+    /// The suites, in order of preference.
+    pub fn suites(&self) -> &[SigSuite] {
+        &self.suites
+    }
+
+    /// The first suite that keeps at least one intact component.
+    pub fn choose(&self, broken: &BTreeSet<Primitive>) -> Option<SigSuite> {
+        self.suites
+            .iter()
+            .copied()
+            .find(|s| secure(s.primitives(), broken))
     }
 }
 
@@ -203,6 +252,8 @@ impl BreakNotice {
 #[derive(Clone, Debug)]
 pub struct AlgorithmPolicy {
     profiles: Vec<Profile>,
+    // The hop layer's own suite list, when the deployment pins one.
+    hop: Option<HopPolicy>,
     // Retired before the newest notice takes effect.
     before: BTreeSet<Primitive>,
     // Retired once the newest notice takes effect (always a superset of `before`).
@@ -227,11 +278,28 @@ impl AlgorithmPolicy {
         }
         Ok(Self {
             profiles,
+            hop: None,
             before: BTreeSet::new(),
             latest: BTreeSet::new(),
             sequence: 0,
             effective_at: 0,
         })
+    }
+
+    /// Pins the hop layer to a list of signature suites.
+    ///
+    /// With a hop policy set, this party signs hops with the first unretired suite in the list
+    /// for which it holds a hop credential, and refuses an inbound hop signed under any other
+    /// suite. Without one it accepts any unretired suite and signs hops with its profile
+    /// credential, which is the 0.1.0 behaviour.
+    pub fn with_hop(mut self, hop: HopPolicy) -> Self {
+        self.hop = Some(hop);
+        self
+    }
+
+    /// The pinned hop policy, when one is set.
+    pub fn hop(&self) -> Option<&HopPolicy> {
+        self.hop.as_ref()
     }
 
     /// Verifies and records a notice. It takes effect at its `effective_at` time: from then on
@@ -369,6 +437,27 @@ impl AlgorithmPolicy {
     pub fn accept_sig(&self, sig: SigSuite, now: u64) -> Result<()> {
         if !secure(sig.primitives(), self.broken(now)) {
             return Err(Error::Policy("signature suite uses a broken primitive"));
+        }
+        Ok(())
+    }
+
+    /// Checks the signature suite of an inbound hop signature at `now`.
+    ///
+    /// A hop suite outside the pinned [`HopPolicy`] is refused even when it is unretired, so a
+    /// sender cannot pick a cheaper hop than the receiver accepts. With no hop policy set, any
+    /// unretired suite is accepted.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Policy`] for a retired suite, or for a suite outside the pinned hop list.
+    pub fn accept_hop_sig(&self, sig: SigSuite, now: u64) -> Result<()> {
+        if !secure(sig.primitives(), self.broken(now)) {
+            return Err(Error::Policy("hop signature suite uses a broken primitive"));
+        }
+        if let Some(hop) = &self.hop {
+            if !hop.suites.contains(&sig) {
+                return Err(Error::Policy("hop signature suite not pinned"));
+            }
         }
         Ok(())
     }

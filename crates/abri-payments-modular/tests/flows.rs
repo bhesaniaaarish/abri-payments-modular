@@ -5,11 +5,11 @@
 
 use std::collections::BTreeSet;
 
-use abri_payments_modular::agility::{BreakNotice, Profile};
+use abri_payments_modular::agility::{BreakNotice, HopPolicy, Profile};
 use abri_payments_modular::envelope::{Envelope, Message};
 use abri_payments_modular::party::SwitchMode;
 use abri_payments_modular::runtime::{Mode, Runtime};
-use abri_payments_modular::sandbox::{Layout, Network, PARTY_B, SWITCH, T0};
+use abri_payments_modular::sandbox::{Layout, Network, HOP_SIG, PARTY_B, SWITCH, T0};
 use abri_payments_modular::suite::{KemSuite, Primitive, SigSuite};
 use abri_payments_modular::Error;
 
@@ -504,4 +504,170 @@ fn review_b09_an_issuer_key_must_match_its_certificate() {
         .unwrap();
     assert!(Issuer::new(&cert, other, &[1u8; 32], 1).is_err());
     Issuer::new(&cert, key, &[1u8; 32], 1).unwrap();
+}
+
+// ---------------------------------------------------------------- the hop axis
+
+fn pure_pq_layout() -> Layout {
+    Layout {
+        party_a: vec![Profile::PURE_PQ],
+        switch: vec![Profile::PURE_PQ],
+        party_b: vec![Profile::PURE_PQ],
+    }
+}
+
+fn hop_net(layout: &Layout, sig: SigSuite) -> Network {
+    Runtime::new(Mode::ReportOnly).unwrap();
+    Network::with_hop(layout, sig).unwrap()
+}
+
+#[test]
+fn the_hop_suite_is_independent_of_the_profile() {
+    // The profile is PURE_PQ (ML-DSA-87); the hop layer runs on ML-DSA-44.
+    let mut n = hop_net(&pure_pq_layout(), HOP_SIG);
+    let m = Message {
+        tokens: vec![],
+        payload: b"hop axis".to_vec(),
+    };
+    assert_eq!(
+        n.party_a.participant().hop_credentials()[0]
+            .certificate()
+            .sig_key()
+            .suite(),
+        HOP_SIG
+    );
+    let sdk_hop = n.party_a.participant().hop_credentials()[0]
+        .certificate()
+        .sig_key()
+        .fingerprint();
+    let switch_hop = n.switch.participant().hop_credentials()[0]
+        .certificate()
+        .sig_key()
+        .fingerprint();
+    let mut plain = Network::new(&pure_pq_layout()).unwrap();
+    for mode in [SwitchMode::Route, SwitchMode::Translate] {
+        let env = n.party_a.seal(PARTY_B, PAYMENT, &m, NOW, 600).unwrap();
+        // The SDK's author and sender signatures keep the profile suite; only the hop moved.
+        assert_eq!(env.hop.signer_key, sdk_hop);
+        let out = n.switch.forward(&env, mode, NOW).unwrap();
+        assert_eq!(out.envelope.hop.signer_key, switch_hop);
+        assert_eq!(n.party_b.open(&out.envelope, NOW).unwrap().message, m);
+        // ML-DSA-44 in place of ML-DSA-87 on the hop: the envelope is smaller on every leg.
+        let base = plain.party_a.seal(PARTY_B, PAYMENT, &m, NOW, 600).unwrap();
+        let base_out = plain.switch.forward(&base, mode, NOW).unwrap();
+        assert!(env.to_bytes().len() < base.to_bytes().len());
+        assert!(out.envelope.to_bytes().len() < base_out.envelope.to_bytes().len());
+    }
+}
+
+#[test]
+fn a_hop_certificate_is_signature_only_and_never_a_wrap_recipient() {
+    use abri_payments_modular::suite::{KemSecretKey, SigningKey};
+    use abri_payments_modular::trust::{CertificateRequest, Role};
+    let mut n = hop_net(&pure_pq_layout(), HOP_SIG);
+    let req = |role, kem: Option<&KemSecretKey>| CertificateRequest {
+        serial: 950,
+        subject: "switch-9".into(),
+        role,
+        not_before: T0,
+        not_after: T0 + 10,
+        sig_key: SigningKey::generate(HOP_SIG).unwrap().public().clone(),
+        kem_key: kem.map(|k| k.public().clone()),
+    };
+    let kem = KemSecretKey::generate(Profile::PURE_PQ.kem).unwrap();
+    // A hop certificate refuses a key establishment key, so no sender can wrap to it.
+    assert!(n.root.certify_hop(req(Role::Switch, Some(&kem))).is_err());
+    // Only an SDK or a switch signs hops.
+    assert!(n.root.certify_hop(req(Role::Party, None)).is_err());
+    assert!(n.root.certify_hop(req(Role::Issuer, None)).is_err());
+    assert!(n.root.certify_hop(req(Role::Switch, None)).is_ok());
+    // The ordinary rule is unchanged: a switch certificate still needs a key establishment key.
+    assert!(n.root.certify(req(Role::Switch, None)).is_err());
+    // The switch's hop certificate is in the store with no KEM key.
+    let hop = n.switch.participant().hop_credentials()[0].certificate();
+    assert!(hop.kem_key().is_none());
+}
+
+#[test]
+fn an_unpinned_hop_suite_is_refused() {
+    let mut n = hop_net(&pure_pq_layout(), HOP_SIG);
+    // Party B pins its hop layer to ML-DSA-87 only, so the switch's ML-DSA-44 hop is refused
+    // even though that suite is unretired.
+    let b = n.party_b.participant();
+    let pinned = b
+        .policy
+        .clone()
+        .with_hop(HopPolicy::new(SigSuite::MlDsa87, &[]).unwrap());
+    b.policy = pinned;
+
+    let m = Message {
+        tokens: vec![],
+        payload: b"unpinned".to_vec(),
+    };
+    let env = n.party_a.seal(PARTY_B, PAYMENT, &m, NOW, 600).unwrap();
+    // The switch pins ML-DSA-44, so it accepts the SDK's hop and forwards.
+    let out = n.switch.forward(&env, SwitchMode::Route, NOW).unwrap();
+    // Party B refuses the switch's hop suite.
+    assert!(matches!(
+        n.party_b.open(&out.envelope, NOW),
+        Err(Error::Policy(_))
+    ));
+}
+
+#[test]
+fn a_break_notice_that_retires_the_hop_suite_fails_closed() {
+    let mut n = hop_net(&pure_pq_layout(), HOP_SIG);
+    let m = Message {
+        tokens: vec![],
+        payload: b"break day".to_vec(),
+    };
+    n.party_a.seal(PARTY_B, PAYMENT, &m, NOW, 600).unwrap();
+
+    // The root retires ML-DSA-44, the hop suite. The profile (ML-DSA-87) is untouched.
+    let mut broken = BTreeSet::new();
+    broken.insert(Primitive::MlDsa44);
+    let notice = BreakNotice::issue(&n.root, 1, T0, broken).unwrap();
+    let anchor = n.root.anchor().clone();
+    let a = n.party_a.participant();
+    a.policy.apply(&anchor, &notice, NOW).unwrap();
+
+    // The hop policy names ML-DSA-65 as its fallback, but this party holds no ML-DSA-65 hop
+    // credential, so sealing refuses rather than reuse a retired suite.
+    let hop = HopPolicy::new(SigSuite::MlDsa65, &[]).unwrap();
+    let pinned = a.policy.clone().with_hop(hop);
+    a.policy = pinned;
+    assert!(matches!(
+        n.party_a.seal(PARTY_B, PAYMENT, &m, NOW, 600),
+        Err(Error::Policy(_))
+    ));
+}
+
+#[test]
+fn two_certificates_for_one_subject_and_role_resolve_by_fingerprint() {
+    let mut n = hop_net(&pure_pq_layout(), HOP_SIG);
+    let switch = n.switch.participant();
+    let hop = switch.hop_credentials()[0].certificate().clone();
+    // The hop certificate is a second certificate for the same subject and role.
+    assert_eq!(hop.subject(), SWITCH);
+    let found = n
+        .trust
+        .by_fingerprint(hop.subject(), hop.role(), &hop.sig_key().fingerprint(), NOW)
+        .unwrap();
+    assert_eq!(found.serial(), hop.serial());
+    assert_eq!(found.sig_key().suite(), HOP_SIG);
+}
+
+#[test]
+fn a_hop_policy_picks_its_next_suite_when_one_breaks() {
+    let pol = HopPolicy::new(SigSuite::MlDsa44, &[SigSuite::MlDsa65]).unwrap();
+    let mut broken = BTreeSet::new();
+    assert_eq!(pol.choose(&broken), Some(SigSuite::MlDsa44));
+    broken.insert(Primitive::MlDsa44);
+    assert_eq!(pol.choose(&broken), Some(SigSuite::MlDsa65));
+    broken.insert(Primitive::MlDsa65);
+    assert_eq!(pol.choose(&broken), None);
+    assert_eq!(
+        HopPolicy::new(SigSuite::MlDsa44, &[SigSuite::MlDsa44]).unwrap_err(),
+        Error::Argument("hop suite listed twice")
+    );
 }

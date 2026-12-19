@@ -72,6 +72,7 @@ pub struct Participant {
     id: String,
     role: Role,
     creds: Vec<Credential>,
+    hops: Vec<Credential>,
     /// What this party trusts.
     pub trust: TrustStore,
     /// Which algorithms this party uses and accepts.
@@ -87,6 +88,7 @@ impl core::fmt::Debug for Participant {
             .field("id", &self.id)
             .field("role", &self.role)
             .field("credentials", &self.creds.len())
+            .field("hop_credentials", &self.hops.len())
             .finish_non_exhaustive()
     }
 }
@@ -155,12 +157,78 @@ impl Participant {
             id: id.to_owned(),
             role,
             creds,
+            hops: Vec::new(),
             trust,
             policy,
             replay,
             skew: DEFAULT_SKEW,
             max_ttl: DEFAULT_MAX_TTL,
         })
+    }
+
+    /// Adds hop credentials, in order of preference.
+    ///
+    /// A hop credential signs the layer that binds a data-key wrap to the party that wrapped
+    /// it. It must be certified for the same subject and role as this participant, and may use
+    /// a signature suite that no profile uses: the hop signature is checked by the next hop
+    /// only, so it can run cheaper than the author and sender proofs.
+    ///
+    /// With hop credentials set, the hop layer signs with the first one whose certificate is
+    /// inside its window and whose suite the policy accepts at that time, and the profile
+    /// credential is used only when no hop credential qualifies. Pin the matching list with
+    /// [`AlgorithmPolicy::with_hop`] so the two agree.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Argument`] for a certificate naming another subject or role, or for the same
+    /// signature suite listed twice.
+    pub fn with_hop_credentials(mut self, hops: Vec<Credential>) -> Result<Self> {
+        for (i, h) in hops.iter().enumerate() {
+            if h.cert.subject() != self.id.as_str() || h.cert.role() != self.role {
+                return Err(Error::Argument(
+                    "hop credential for another subject or role",
+                ));
+            }
+            if hops[..i]
+                .iter()
+                .any(|o| o.cert.sig_key().suite() == h.cert.sig_key().suite())
+            {
+                return Err(Error::Argument("hop signature suite listed twice"));
+            }
+        }
+        self.hops = hops;
+        Ok(self)
+    }
+
+    /// The hop credentials, in order of preference.
+    pub fn hop_credentials(&self) -> &[Credential] {
+        &self.hops
+    }
+
+    /// The credential that signs the hop layer at `now`: the first hop credential whose
+    /// certificate is inside its window and whose suite the policy accepts, then `fallback`
+    /// (the profile credential) when the policy accepts its suite at that time.
+    fn hop_credential<'a>(&'a self, now: u64, fallback: &'a Credential) -> Result<&'a Credential> {
+        for h in &self.hops {
+            let (from, to) = h.cert.validity();
+            if from <= now
+                && now < to
+                && self
+                    .policy
+                    .accept_hop_sig(h.cert.sig_key().suite(), now)
+                    .is_ok()
+            {
+                return Ok(h);
+            }
+        }
+        if self
+            .policy
+            .accept_hop_sig(fallback.cert.sig_key().suite(), now)
+            .is_ok()
+        {
+            return Ok(fallback);
+        }
+        Err(Error::Policy("no usable hop signature suite"))
     }
 
     /// Sets the clock tolerance and the longest lifetime.
@@ -244,8 +312,9 @@ impl Participant {
             .kem_key()
             .ok_or(Error::Trust("recipient has no key establishment key"))?;
         let wrap = wrap_dek(&digest, next.subject(), key, dek)?;
-        let fp = signer.sig.public().fingerprint();
-        let hop_sig = signer
+        let hop_key = self.hop_credential(header.created_at, signer)?;
+        let fp = hop_key.sig.public().fingerprint();
+        let hop_sig = hop_key
             .sig
             .sign(HOP_CONTEXT, &hop_tbs(&digest, &wrap, &self.id, &fp))?;
         assemble(
@@ -327,7 +396,7 @@ impl Participant {
         )?;
         self.policy
             .accept(env.wrap.kem, sender.sig_key().suite(), now)?;
-        self.policy.accept_sig(hop.sig_key().suite(), now)?;
+        self.policy.accept_hop_sig(hop.sig_key().suite(), now)?;
         let cred = self
             .creds
             .iter()

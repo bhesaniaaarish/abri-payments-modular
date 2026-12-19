@@ -292,6 +292,38 @@ impl TrustRoot {
                 "a switch or party certificate needs a key establishment key",
             ));
         }
+        self.issue(r)
+    }
+
+    /// Issues a hop certificate: a signature key only, for an SDK or a switch to sign the hop
+    /// layer with a suite of its own (see `docs/HOP-AXIS.md`).
+    ///
+    /// The encoding is the one [`TrustRoot::certify`] uses. A hop certificate carries no key
+    /// establishment key, so a sender never selects it as the recipient of a data-key wrap.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Argument`] for a bad subject, an empty window, a role other than SDK or switch,
+    /// or a request that carries a key establishment key; [`Error::Crypto`] on signing.
+    pub fn certify_hop(&self, r: CertificateRequest) -> Result<Certificate> {
+        check_id(r.subject.as_bytes())?;
+        if r.not_after <= r.not_before {
+            return Err(Error::Argument("empty validity window"));
+        }
+        if !matches!(r.role, Role::Sdk | Role::Switch) {
+            return Err(Error::Argument(
+                "a hop certificate is for an SDK or a switch",
+            ));
+        }
+        if r.kem_key.is_some() {
+            return Err(Error::Argument(
+                "a hop certificate carries no key establishment key",
+            ));
+        }
+        self.issue(r)
+    }
+
+    fn issue(&self, r: CertificateRequest) -> Result<Certificate> {
         let signature = self.key.sign(CERT_CONTEXT, &Certificate::tbs(&r))?;
         Ok(Certificate {
             serial: r.serial,

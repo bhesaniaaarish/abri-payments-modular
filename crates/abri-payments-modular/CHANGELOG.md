@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- The hop layer is its own axis. `AlgorithmPolicy::with_hop(HopPolicy)` pins the signature suites a
+  party signs and accepts hop signatures under, and `Participant::with_hop_credentials` holds the
+  certificates that sign them. A switch can run hops on a cheaper suite than the profiles use
+  without touching the author and sender proofs. No wire or certificate format change; with no hop
+  policy set, behaviour is unchanged. See [docs/HOP-AXIS.md](docs/HOP-AXIS.md).
+- `TrustRoot::certify_hop` issues a hop certificate: same encoding, SDK or switch role only, and no
+  key establishment key, so a sender never wraps a data key to it. `TrustRoot::certify` is unchanged.
+- `sandbox::Network::with_hop` builds a network whose SDK and switch sign hops with a chosen suite,
+  and `sandbox::HOP_SIG` is the default hop suite used by the tests.
+
 ## 0.1.0, 16 December 2026
 
 First release, by Aarish Bhesania.

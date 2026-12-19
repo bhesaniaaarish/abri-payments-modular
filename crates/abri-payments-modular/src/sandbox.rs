@@ -8,7 +8,7 @@
 //! the same objects from keys held in their own key stores and certificates issued by their
 //! own root ceremony; see `docs/IMPLEMENTATION.md`.
 
-use crate::agility::{AlgorithmPolicy, Profile};
+use crate::agility::{AlgorithmPolicy, HopPolicy, Profile};
 use crate::error::{Error, Result};
 use crate::issuer::{Delegation, IssuedToken, Issuer};
 use crate::party::{Credential, Participant, ReceivingParty, Sdk, Switch};
@@ -28,6 +28,9 @@ pub const PARTY_B: &str = "party-b";
 pub const T0: u64 = 1_800_000_000;
 /// Length of every certificate window in the sandbox: one year.
 pub const YEAR: u64 = 365 * 24 * 3600;
+/// Signature suite of the hop credentials the sandbox issues: ML-DSA-44, the cheapest
+/// post-quantum suite, so the hop layer runs below the profile suite on purpose.
+pub const HOP_SIG: SigSuite = SigSuite::MlDsa44;
 
 /// Which profiles each party holds keys for and prefers.
 #[derive(Clone, Debug)]
@@ -74,13 +77,32 @@ pub struct Network {
 }
 
 impl Network {
-    /// Builds the network with the given layout.
+    /// Builds the network with the given layout, hop signatures on the profile credential.
     ///
     /// # Errors
     ///
     /// [`Error::Argument`] when a party has an empty profile list; any error of key
     /// generation or certification.
     pub fn new(layout: &Layout) -> Result<Self> {
+        Self::build(layout, None)
+    }
+
+    /// Builds the network with a hop credential per signing party at `hop_sig`, and pins every
+    /// party's hop policy to that suite.
+    ///
+    /// This is the layout of a deployment that runs the hop layer on its own suite: the SDK and
+    /// the switch sign hops with `hop_sig` while author and sender proofs keep the profile
+    /// suite.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Argument`] when a party has an empty profile list; any error of key
+    /// generation or certification.
+    pub fn with_hop(layout: &Layout, hop_sig: SigSuite) -> Result<Self> {
+        Self::build(layout, Some(hop_sig))
+    }
+
+    fn build(layout: &Layout, hop_sig: Option<SigSuite>) -> Result<Self> {
         if layout.party_a.is_empty() || layout.switch.is_empty() || layout.party_b.is_empty() {
             return Err(Error::Argument(
                 "every participant needs at least one profile",
@@ -93,7 +115,8 @@ impl Network {
                            id: &str,
                            role: Role,
                            p: Profile,
-                           kem: bool|
+                           kem: bool,
+                           hop: bool|
          -> Result<Credential> {
             serial += 1;
             let sig = SigningKey::generate(p.sig)?;
@@ -102,7 +125,7 @@ impl Network {
             } else {
                 None
             };
-            let cert = root.certify(CertificateRequest {
+            let request = CertificateRequest {
                 serial,
                 subject: id.to_owned(),
                 role,
@@ -110,41 +133,96 @@ impl Network {
                 not_after: T0 + YEAR,
                 sig_key: sig.public().clone(),
                 kem_key: kem.as_ref().map(|k| k.public().clone()),
-            })?;
+            };
+            let cert = if hop {
+                root.certify_hop(request)?
+            } else {
+                root.certify(request)?
+            };
             trust.add_certificate(cert.clone())?;
             Credential::new(cert, sig, kem)
         };
-        let issuer_cred_key = certify(&mut trust, ISSUER, Role::Issuer, Profile::PURE_PQ, false)?;
+        let issuer_cred_key = certify(
+            &mut trust,
+            ISSUER,
+            Role::Issuer,
+            Profile::PURE_PQ,
+            false,
+            false,
+        )?;
         let mut a = Vec::new();
         for p in &layout.party_a {
-            a.push(certify(&mut trust, PARTY_A, Role::Sdk, *p, false)?);
+            a.push(certify(&mut trust, PARTY_A, Role::Sdk, *p, false, false)?);
         }
         let mut s = Vec::new();
         for p in &layout.switch {
-            s.push(certify(&mut trust, SWITCH, Role::Switch, *p, true)?);
+            s.push(certify(&mut trust, SWITCH, Role::Switch, *p, true, false)?);
         }
         let mut b = Vec::new();
         for p in &layout.party_b {
-            b.push(certify(&mut trust, PARTY_B, Role::Party, *p, true)?);
+            b.push(certify(&mut trust, PARTY_B, Role::Party, *p, true, false)?);
         }
+        // Hop credentials, when the layout asks for a separate hop suite: signature-only
+        // certificates from `certify_hop`, so no sender ever wraps a data key to one.
+        let hop_profile = |sig: SigSuite| Profile {
+            kem: Profile::HYBRID.kem,
+            sig,
+        };
+        let hop_a = match hop_sig {
+            Some(sig) => vec![certify(
+                &mut trust,
+                PARTY_A,
+                Role::Sdk,
+                hop_profile(sig),
+                false,
+                true,
+            )?],
+            None => Vec::new(),
+        };
+        let hop_s = match hop_sig {
+            Some(sig) => vec![certify(
+                &mut trust,
+                SWITCH,
+                Role::Switch,
+                hop_profile(sig),
+                false,
+                true,
+            )?],
+            None => Vec::new(),
+        };
         let (issuer_cert, issuer_sig) = issuer_cred_key.into_parts();
         let mut seed = [0u8; 64];
         aws_lc_rs::rand::fill(&mut seed)?;
         let issuer = Issuer::new(&issuer_cert, issuer_sig, &seed, 1)?;
         let (delegation, token_key) = issuer.delegate(SigSuite::MlDsa65, 0, 0, T0, T0 + YEAR)?;
-        let party = |id: &str, role, creds, profiles: &[Profile]| -> Result<Participant> {
+        let party = |id: &str,
+                     role,
+                     creds,
+                     hops: Vec<Credential>,
+                     profiles: &[Profile]|
+         -> Result<Participant> {
+            let policy = match hop_sig {
+                Some(sig) => AlgorithmPolicy::new(profiles[0], &profiles[1..])?
+                    .with_hop(HopPolicy::new(sig, &[])?),
+                None => AlgorithmPolicy::new(profiles[0], &profiles[1..])?,
+            };
             Participant::new(
                 id,
                 role,
                 creds,
                 trust.clone(),
-                AlgorithmPolicy::new(profiles[0], &profiles[1..])?,
+                policy,
                 Box::new(MemoryReplay::new(1 << 20)),
-            )
+            )?
+            .with_hop_credentials(hops)
         };
-        let party_a = Sdk::new(party(PARTY_A, Role::Sdk, a, &layout.party_a)?, SWITCH)?;
-        let switch = Switch::new(party(SWITCH, Role::Switch, s, &layout.switch)?)?;
-        let party_b = ReceivingParty::new(party(PARTY_B, Role::Party, b, &layout.party_b)?)?;
+        let party_a = Sdk::new(
+            party(PARTY_A, Role::Sdk, a, hop_a, &layout.party_a)?,
+            SWITCH,
+        )?;
+        let switch = Switch::new(party(SWITCH, Role::Switch, s, hop_s, &layout.switch)?)?;
+        let party_b =
+            ReceivingParty::new(party(PARTY_B, Role::Party, b, Vec::new(), &layout.party_b)?)?;
         Ok(Self {
             root,
             issuer,
