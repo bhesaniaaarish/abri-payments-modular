@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Proposal, no code: [docs/DELEGATION-BY-REFERENCE.md](docs/DELEGATION-BY-REFERENCE.md) sends an issuer
+  token's delegation as a 32-byte reference, 6,663 bytes smaller per token. Awaiting cryptographic review.
 - The hop layer is its own axis. `AlgorithmPolicy::with_hop(HopPolicy)` pins the signature suites a
   party signs and accepts hop signatures under, and `Participant::with_hop_credentials` holds the
   certificates that sign them. A switch can run hops on a cheaper suite than the profiles use
