@@ -9,6 +9,8 @@
   policy set, behaviour is unchanged. See [docs/HOP-AXIS.md](docs/HOP-AXIS.md).
 - `TrustRoot::certify_hop` issues a hop certificate: same encoding, SDK or switch role only, and no
   key establishment key, so a sender never wraps a data key to it. `TrustRoot::certify` is unchanged.
+- Benchmarks: `throughput` prints a second table with the hop axis, and a new `hop_axis` bench
+  times the two side by side. Results in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 - `sandbox::Network::with_hop` builds a network whose SDK and switch sign hops with a chosen suite,
   and `sandbox::HOP_SIG` is the default hop suite used by the tests.
 

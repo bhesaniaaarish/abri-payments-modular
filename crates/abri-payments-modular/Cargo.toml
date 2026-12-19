@@ -41,6 +41,10 @@ missing_docs = "deny"
 name = "throughput"
 harness = false
 
+[[bench]]
+name = "hop_axis"
+harness = false
+
 # docs.rs has no FIPS toolchain; the API is identical, so document the non-FIPS build.
 [package.metadata.docs.rs]
 no-default-features = true

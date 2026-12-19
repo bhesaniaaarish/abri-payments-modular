@@ -29,3 +29,32 @@ The issuer's token key is ML-DSA-65 and its certified key ML-DSA-87 in every row
 - **Open** verifies the sender, hop, author and token chain and decapsulates once.
 - At these medians one core handles about 300 to 2,500 messages a second per step, depending on the profile and step. Every step is independent per message, so throughput scales with cores.
 - Size is dominated by signatures: ML-DSA-44, 65 and 87 signatures are 2,420, 3,309 and 4,627 bytes. The token's delegation carries the token key and the issuer's signature, which is why a token adds about 10 kilobytes. Fewer, broader tokens keep messages small.
+
+## The hop axis
+
+Measured on 19 December 2026 on the same class of machine, AWS-LC 4.3.0 in FIPS mode, release build. See [HOP-AXIS.md](HOP-AXIS.md).
+
+**Size.** `cargo bench --offline --bench throughput` prints a second table with the hop at ML-DSA-44 (`Network::with_hop`). Sizes are exact; one issuer token and a 512-byte payload, as above.
+
+| Profile | Envelope bytes | With hop axis | Saved | Without token | With hop axis |
+|---|---:|---:|---:|---:|---:|
+| `HYBRID` | 22339 | 21354 | 985 | 12283 | 11298 |
+| `HYBRID_ED25519` | 22243 | 21290 | 953 | 12187 | 11234 |
+| `NIST_HYBRID` | 26838 | 24535 | 2303 | 16782 | 14479 |
+| `NIST_HYBRID_P256` | 22276 | 21323 | 953 | 12220 | 11267 |
+| `NIST_HYBRID_P521` | 26982 | 24643 | 2339 | 16926 | 14587 |
+| `PURE_PQ` | 26449 | 24242 | 2207 | 16393 | 14186 |
+| `PURE_PQ_768` | 22015 | 21126 | 889 | 11959 | 11070 |
+| `PURE_PQ_512` | 19028 | 19028 | 0 | 8972 | 8972 |
+
+`PURE_PQ_512` already signs with ML-DSA-44, so the hop axis changes nothing there.
+
+**Time.** A shared two-core machine is too noisy to compare two separate runs, so `cargo bench --offline --bench hop_axis` alternates the two networks run by run (1,100 measured runs each, no token, 512-byte payload) and reports medians in microseconds. Two repeat runs agreed within two percentage points.
+
+| Profile | Switch route | With hop axis | Party B open | With hop axis |
+|---|---:|---:|---:|---:|
+| `HYBRID` | 1265 | 821 (-35%) | 1059 | 816 (-23%) |
+| `NIST_HYBRID` | 1927 | 1296 (-33%) | 1422 | 1112 (-22%) |
+| `PURE_PQ` | 965 | 634 (-34%) | 637 | 531 (-17%) |
+
+Route saves the most because the switch both verifies the SDK's hop and signs its own under ML-DSA-44 instead of the profile suite; for the hybrid profiles that also drops the classical half of both operations. Open saves one verification out of the sender, hop, author and token checks.
